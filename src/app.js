@@ -2,14 +2,13 @@
  * this file is the PDF viewer, the drawing tools, the panels and persistence. Everything stays on the device. */
 (function () {
   'use strict';
-  const G = window.TakeoffGeometry, SC = window.TakeoffScale, Q = window.TakeoffQuantities;
+  const G = window.TakeoffGeometry, SC = window.TakeoffScale, Q = window.TakeoffQuantities, P = window.TakeoffProject;
+  const { PALETTE, uid, cleanCondition, cleanProject } = P;
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
 
   const $ = (s) => document.querySelector(s);
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const uid = () => Math.random().toString(36).slice(2, 9);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const PALETTE = ['#ff453a', '#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#bf5af2', '#ff375f', '#8e8e93'];
   const LS_COND = 'open-takeoff:conditions:v1';
   const lsKey = (fp) => `open-takeoff:project:v1:${fp.name}:${fp.size}:${fp.pages}`;
 
@@ -28,15 +27,6 @@
   }
 
   // ── state ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-  const defaultConditions = () => [
-    { id: uid(), name: 'Interior partitions', type: 'length', color: '#ff9f0a', height: 9, depth: null, waste: 5, cost: 0 },
-    { id: uid(), name: 'Exterior walls', type: 'length', color: '#0a84ff', height: 12, depth: null, waste: 5, cost: 0 },
-    { id: uid(), name: 'Flooring', type: 'area', color: '#30d158', height: null, depth: null, waste: 10, cost: 0 },
-    { id: uid(), name: 'Slab, 4 in', type: 'area', color: '#bf5af2', height: null, depth: 4, waste: 0, cost: 0 },
-    { id: uid(), name: 'Doors', type: 'count', color: '#ff453a', height: null, depth: null, waste: 0, cost: 0 },
-    { id: uid(), name: 'Windows', type: 'count', color: '#64d2ff', height: null, depth: null, waste: 0, cost: 0 },
-    { id: uid(), name: 'Columns', type: 'count', color: '#ffd60a', height: null, depth: null, waste: 0, cost: 0 },
-  ];
   function savedConditions(units) {
     try {
       const c = JSON.parse(localStorage.getItem(LS_COND) || 'null');
@@ -44,7 +34,7 @@
     } catch (e) { /* ignore */ }
     return null;
   }
-  const newProject = (units) => ({ units: units || 'imperial', conditions: savedConditions(units || 'imperial') || defaultConditions(), scales: {}, items: [] });
+  const newProject = (units) => ({ units: units || 'imperial', conditions: savedConditions(units || 'imperial') || P.defaultConditions(), scales: {}, items: [] });
 
   const S = {
     pdf: null, fp: null, page: 1, numPages: 0, zoom: 1, pageSize: { w: 612, h: 792 },
@@ -53,29 +43,13 @@
     cond: null,                // armed condition id
     rect: false, deduct: false, snap: true, labels: true, scope: 'page',
     selected: null, draft: null, calib: null, hover: null, cursor: null,
-    undo: [], redo: [], detected: {}, renderToken: 0, spaceDown: false,
+    undo: [], redo: [], detected: {}, renderToken: 0, spaceDown: false, fresh: new Set(), prevNet: {}, resKey: '',
   };
   const els = {};
 
   // ── project helpers ─────────────────────────────────────────────────────────────────────────────────────────────────
   const condById = (id) => S.project.conditions.find((c) => c.id === id);
   const units = () => Q.UNIT[S.project.units];
-  function cleanCondition(c) {
-    if (!c || typeof c !== 'object' || !['length', 'area', 'count'].includes(c.type)) return null;
-    const n = (v) => (Number.isFinite(+v) && v !== '' && v !== null ? +v : null);
-    return { id: String(c.id || uid()), name: String(c.name || 'Untitled').slice(0, 60), type: c.type, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : PALETTE[5], height: n(c.height), depth: n(c.depth), waste: n(c.waste) || 0, cost: n(c.cost) || 0 };
-  }
-  function cleanProject(p) {
-    if (!p || !Array.isArray(p.conditions) || !Array.isArray(p.items)) throw new Error('This is not an Open Takeoff project file.');
-    const out = { units: p.units === 'metric' ? 'metric' : 'imperial', conditions: p.conditions.map(cleanCondition).filter(Boolean), scales: {}, items: [] };
-    for (const [pg, s] of Object.entries(p.scales || {})) if (s && s.mPerPt > 0) out.scales[+pg] = { mPerPt: +s.mPerPt, label: String(s.label || ''), source: String(s.source || 'saved') };
-    const ids = new Set(out.conditions.map((c) => c.id));
-    for (const it of p.items) {
-      if (!it || !ids.has(it.cond) || !Array.isArray(it.pts) || !it.pts.every((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) continue;
-      out.items.push({ id: String(it.id || uid()), cond: it.cond, page: Math.max(1, Math.round(+it.page || 1)), pts: it.pts.map((q) => [+q[0], +q[1]]), deduct: !!it.deduct });
-    }
-    return out;
-  }
   function commit() {
     S.undo.push(JSON.stringify(S.project));
     if (S.undo.length > 100) S.undo.shift();
@@ -117,7 +91,7 @@
     } catch (e) { S.project = newProject(S.project.units); }
     S.undo = []; S.redo = []; S.selected = null; S.draft = null; S.calib = null; S.detected = {}; S.page = 1;
     S.cond = null; S.tool = 'select';
-    els.empty.hidden = true; els.app.hidden = false;
+    els.empty.hidden = true; els.app.hidden = false; els.app.classList.add('enter');
     els.units.value = S.project.units;
     await goto(1, true);
     refreshAll();
@@ -127,6 +101,7 @@
   async function goto(n, fit) {
     S.page = clamp(n, 1, S.numPages);
     S.draft = null; S.calib = null; S.selected = null;
+    if (!fit) { els.stage.classList.remove('swap'); void els.stage.offsetWidth; els.stage.classList.add('swap'); }
     const page = await S.pdf.getPage(S.page);
     const vp = page.getViewport({ scale: 1 });
     S.pageSize = { w: vp.width, h: vp.height };
@@ -215,7 +190,7 @@
   }
 
   // ── drawing the overlay ─────────────────────────────────────────────────────────────────────────────────────────────
-  function build(zoom, opts) {
+  function buildItems(zoom, opts) {
     opts = opts || {};
     const k = 1 / zoom, g = sv('g');
     const stroke = (px) => px * k;
@@ -228,27 +203,37 @@
       if (it.page !== S.page) continue;
       const c = condById(it.cond); if (!c) continue;
       const sel = it.id === S.selected && !opts.export;
+      const fresh = !opts.export && S.fresh.has(it.id);
       const pts = it.pts.map((p) => p.join(',')).join(' ');
       if (c.type === 'length') {
         if (sel) g.append(sv('polyline', { points: pts, fill: 'none', stroke: '#fff', 'stroke-width': stroke(7), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.9 }));
-        g.append(sv('polyline', { points: pts, fill: 'none', stroke: c.color, 'stroke-width': stroke(3.2), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+        g.append(sv('polyline', Object.assign({ points: pts, fill: 'none', stroke: c.color, 'stroke-width': stroke(3.2), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, fresh ? { pathLength: 1, class: 'fresh-line' } : {})));
+        if (sel) g.append(sv('polyline', { points: pts, fill: 'none', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke', class: 'ants' }));
       } else if (c.type === 'area') {
         const ded = it.deduct;
-        g.append(sv('polygon', { points: pts, fill: ded ? '#ff3b30' : c.color, 'fill-opacity': ded ? 0.28 : 0.24, stroke: sel ? '#fff' : c.color, 'stroke-width': stroke(sel ? 3.5 : 2.2), 'stroke-dasharray': ded ? `${6 * k} ${4 * k}` : 'none', 'stroke-linejoin': 'round' }));
-        if (sel) g.append(sv('polygon', { points: pts, fill: 'none', stroke: c.color, 'stroke-width': stroke(1.6), 'stroke-linejoin': 'round' }));
+        g.append(sv('polygon', Object.assign({ points: pts, fill: ded ? '#ff3b30' : c.color, 'fill-opacity': ded ? 0.28 : 0.24, stroke: sel ? '#fff' : c.color, 'stroke-width': stroke(sel ? 3.5 : 2.2), 'stroke-dasharray': ded ? `${6 * k} ${4 * k}` : 'none', 'stroke-linejoin': 'round' }, fresh ? { class: 'fresh-area' } : {})));
+        if (sel) g.append(sv('polygon', { points: pts, fill: 'none', stroke: c.color, 'stroke-width': 1.6, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke', class: 'ants' }));
       } else {
         const p = it.pts[0];
         if (sel) g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(10.5), fill: 'none', stroke: '#fff', 'stroke-width': stroke(2.5) }));
-        g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(7), fill: c.color, stroke: '#fff', 'stroke-width': stroke(2) }));
+        g.append(sv('circle', Object.assign({ cx: p[0], cy: p[1], r: stroke(7), fill: c.color, stroke: '#fff', 'stroke-width': stroke(2) }, fresh ? { class: 'fresh-pop' } : {})));
       }
       if (S.labels && c.type !== 'count') {
         const q = Q.itemQty(S.project, it, c);
         const pos = c.type === 'length' ? G.midpointAlong(it.pts) : G.centroid(it.pts);
-        g.append(label(c.type === 'area' ? [pos[0], pos[1] + 4 * k] : pos, (it.deduct ? '−' : '') + Q.formatQty(q, units()[c.type]), sel));
+        const lab = label(c.type === 'area' ? [pos[0], pos[1] + 4 * k] : pos, (it.deduct ? '−' : '') + Q.formatQty(q, units()[c.type]), sel);
+        if (fresh) lab.setAttribute('class', 'fresh-label');
+        g.append(lab);
       }
-      if (sel) for (const p of it.pts) if (c.type !== 'count') g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(4), fill: '#fff', stroke: c.color, 'stroke-width': stroke(1.6) }));
+      if (sel) for (const p of it.pts) if (c.type !== 'count') g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(4), fill: '#fff', stroke: c.color, 'stroke-width': stroke(1.6), class: 'handle' }));
     }
-    if (!opts.export) {
+    if (!opts.export) S.fresh.clear();
+    return g;
+  }
+  function buildDraft(zoom) {
+    const k = 1 / zoom, g = sv('g');
+    const stroke = (px) => px * k;
+    {
       const d = S.draft;
       if (d) {
         const c = condById(d.cond);
@@ -267,10 +252,16 @@
     }
     return g;
   }
-  let drawQueued = false;
+  const layers = { items: sv('g'), draft: sv('g') };
+  let drawQueued = false, draftQueued = false;
   function drawOverlay() {
     if (drawQueued) return; drawQueued = true;
-    requestAnimationFrame(() => { drawQueued = false; els.overlay.replaceChildren(build(S.zoom)); });
+    requestAnimationFrame(() => { drawQueued = false; draftQueued = false; layers.items.replaceChildren(buildItems(S.zoom)); layers.draft.replaceChildren(buildDraft(S.zoom)); });
+  }
+  // while drawing, only the draft layer is rebuilt on pointer moves, so a finished shape's entrance animation is never cut short
+  function drawDraft() {
+    if (drawQueued || draftQueued) return; draftQueued = true;
+    requestAnimationFrame(() => { draftQueued = false; if (!drawQueued) layers.draft.replaceChildren(buildDraft(S.zoom)); });
   }
 
   // ── tools ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -311,6 +302,7 @@
     commit();
     const item = { id: uid(), cond: it.cond, page: it.page, pts: it.pts.map((p) => [p[0], p[1]]), deduct: !!it.deduct };
     S.project.items.push(item);
+    S.fresh.add(item.id);
     changed();
     return item;
   }
@@ -378,7 +370,7 @@
     if (S.draft) S.draft.cursor = p;
     if (S.calib) S.calib.cursor = p;
     liveReadout();
-    if (S.tool === 'draw' || S.tool === 'calibrate') drawOverlay();
+    if (S.tool === 'draw' || S.tool === 'calibrate') drawDraft();
   }
   function liveReadout() {
     const d = S.draft, k = Q.unitsPerPoint(S.project, S.page);
@@ -473,7 +465,13 @@
   }
 
   // ── panels ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-  function setStatus(m) { els.msg.textContent = m || ''; }
+  let lastMsg = '';
+  function setStatus(m) {
+    m = m || '';
+    const fresh = m.slice(0, 10) !== lastMsg.slice(0, 10); // live readouts share a prefix: only a new message animates in
+    lastMsg = m; els.msg.textContent = m;
+    if (fresh && m) { els.msg.classList.remove('flash'); void els.msg.offsetWidth; els.msg.classList.add('flash'); }
+  }
   function setRight() {
     const s = S.project.scales[S.page];
     els.right.textContent = (s ? 'Scale ' + SC.describe(s) : 'No scale') + ' · saved in this browser';
@@ -490,6 +488,8 @@
     $('#p-val').textContent = `${S.page} / ${S.numPages}`;
     $('#p-prev').disabled = S.page <= 1; $('#p-next').disabled = S.page >= S.numPages;
     $('#scope-page').setAttribute('aria-pressed', S.scope === 'page'); $('#scope-all').setAttribute('aria-pressed', S.scope === 'all');
+    $('.seg').dataset.pos = S.scope === 'page' ? '0' : '1';
+    $('.float.pager').hidden = S.numPages <= 1;
     els.zval.textContent = Math.round(S.zoom * 100) + '%';
   }
 
@@ -531,11 +531,30 @@
     }
   }
 
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function qtyParts(q, unit) { const t = Q.formatQty(q, unit), i = t.lastIndexOf(' '); return { num: t.slice(0, i), unit: t.slice(i + 1) }; }
+  function tween(node, from, to, unit) {
+    if (from == null || from === to || reduceMotion()) return;
+    const t0 = performance.now(), D = 460;
+    const step = (t) => { const k = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - k, 3); node.textContent = qtyParts(from + (to - from) * e, unit).num; if (k < 1 && node.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  function qtyCell(id, r, next, prev) {
+    const cell = h('div', { class: 'qty' });
+    if (r.items || r.cond.type === 'count') {
+      const parts = qtyParts(r.net, r.unit), n = h('span', { class: 'num' }, parts.num);
+      cell.append(n, h('span', { class: 'unit' }, parts.unit));
+      tween(n, prev[id], r.net, r.unit);
+    } else cell.append(h('span', { class: 'num' }, '—'));
+    next[id] = r.net;
+    return cell;
+  }
   const money = (n) => (n || n === 0 ? '$' + Math.round(n).toLocaleString('en-US') : '');
   function renderResults() {
     const box = els.results; box.replaceChildren();
     const rows = Q.summarize(S.project, S.scope === 'page' ? S.page : null);
     const wrap = h('div', { class: 'res' });
+    const key = S.scope + ':' + S.page, prev = S.resKey === key ? S.prevNet : {}, next = {};
     let unscaled = 0;
     for (const r of rows) {
       const c = r.cond; unscaled += r.unscaled;
@@ -548,10 +567,11 @@
       }
       const row = h('div', { class: 'res-row' + (r.items ? '' : ' none') },
         h('div', { class: 'nm' }, h('span', { class: 'sw', style: `background:${c.color}` }), h('span', null, c.name)),
-        h('div', { class: 'qty' }, r.items || c.type === 'count' ? Q.formatQty(r.net, r.unit) : '—'),
+        qtyCell(c.id, r, next, prev),
         sub.length ? h('div', { class: 'sub' }, sub.flatMap((s, i) => (i ? [' · ', s] : [s]))) : null);
       wrap.append(row);
     }
+    S.prevNet = next; S.resKey = key;
     const tc = Q.totalCost(rows);
     if (tc > 0) wrap.append(h('div', { class: 'res-total' }, h('span', null, 'Total cost'), h('span', null, money(tc))));
     box.append(wrap);
@@ -645,7 +665,7 @@
   const baseName = () => (S.fp ? S.fp.name.replace(/\.pdf$/i, '') : 'takeoff');
   function saveProject() {
     if (!S.pdf) { setStatus('Open a PDF first.'); return; }
-    download(baseName() + '.takeoff.json', new Blob([JSON.stringify({ app: 'open-takeoff', version: 1, savedAt: new Date().toISOString(), fingerprint: S.fp, project: S.project }, null, 1)], { type: 'application/json' }));
+    download(baseName() + '.takeoff.json', new Blob([JSON.stringify(P.envelope(S.project, S.fp), null, 1)], { type: 'application/json' }));
     setStatus('Saved. Keep the .takeoff.json next to the PDF; Load restores the measurements.');
   }
   async function loadProject(file) {
@@ -661,6 +681,17 @@
   }
   function exportSummary() { download(baseName() + '-takeoff-summary.csv', new Blob(['﻿', Q.summaryCsv(S.project, S.scope === 'page' ? S.page : null)], { type: 'text/csv' })); }
   function exportDetail() { download(baseName() + '-takeoff-detail.csv', new Blob(['﻿', Q.detailCsv(S.project)], { type: 'text/csv' })); }
+  const AI_PROMPT = 'Below is a construction takeoff I measured in Open Takeoff. Check it for omissions and mistakes, and tell me what to double-check before I price it. Treat my heights, depths, waste and costs as assumptions.\n\n';
+  async function copyText(text, btn, done) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text; document.body.append(ta); ta.select();
+      try { ok = document.execCommand('copy'); } catch (x) { ok = false; } ta.remove();
+    }
+    setStatus(ok ? done : 'The browser blocked copying.');
+    if (btn) { const was = btn.innerHTML; btn.textContent = ok ? 'Copied ✓' : 'Copy failed'; setTimeout(() => { btn.innerHTML = was; }, 1600); }
+  }
+  const aiText = () => AI_PROMPT + Q.aiSummary(S.project, { name: S.fp ? baseName() : '' });
   async function copyTable() {
     const rows = Q.summarize(S.project, S.scope === 'page' ? S.page : null);
     const tsv = ['Condition\tNet\tUnit\tPriced qty\tPriced unit\tCost'].concat(rows.map((r) => [r.cond.name, +r.net.toFixed(2), r.unit, +r.billable.qty.toFixed(2), r.billable.unit, r.cond.cost ? +r.cost.toFixed(2) : ''].join('\t'))).join('\n');
@@ -671,7 +702,7 @@
     await renderPage();
     const w = els.canvas.width, hgt = els.canvas.height, zoom = w / S.pageSize.w;
     const svg = sv('svg', { xmlns: SVGNS, width: w, height: hgt, viewBox: `0 0 ${S.pageSize.w} ${S.pageSize.h}` });
-    svg.append(build(zoom, { export: true }));
+    svg.append(buildItems(zoom, { export: true }));
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
     const img = new Image();
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
@@ -713,6 +744,11 @@
     $('#btn-sample').onclick = loadSample; $('#empty-sample').onclick = loadSample;
     $('#btn-save').onclick = saveProject; $('#btn-load').onclick = () => fileJson.click();
     $('#btn-help').onclick = () => $('#dlg-help').showModal();
+    $('#btn-ai').onclick = () => $('#dlg-ai').showModal();
+    $('#ai-copy-md').onclick = (e) => copyText(aiText(), e.currentTarget, 'Copied. Paste it into your assistant.');
+    $('#btn-ai-copy').onclick = (e) => copyText(aiText(), e.currentTarget, 'Copied for an AI assistant. Paste it into Claude, ChatGPT or any chat.');
+    $('#ai-copy-json').onclick = (e) => copyText(JSON.stringify(P.envelope(S.project, S.fp), null, 1), e.currentTarget, 'Copied the project JSON.');
+    $('#ai-copy-cmd').onclick = (e) => copyText($('#ai-cmd').textContent, e.currentTarget, 'Copied. Replace the path with where you cloned the repo.');
     filePdf.onchange = async () => { const f = filePdf.files[0]; filePdf.value = ''; if (f) await openPdf(await f.arrayBuffer(), f.name); };
     fileJson.onchange = async () => { const f = fileJson.files[0]; fileJson.value = ''; if (f) await loadProject(f); };
     els.units.onchange = () => changeUnits(els.units.value);
@@ -756,7 +792,7 @@
     v.addEventListener('pointerdown', onPointerDown);
     v.addEventListener('pointermove', (e) => { onPanMove(e); onPointerMove(e); });
     v.addEventListener('pointerup', endPan); v.addEventListener('pointercancel', endPan);
-    v.addEventListener('pointerleave', () => { S.hover = null; drawOverlay(); });
+    v.addEventListener('pointerleave', () => { S.hover = null; drawDraft(); });
     v.addEventListener('dblclick', onDblClick);
     v.addEventListener('wheel', onWheel, { passive: false });
     v.addEventListener('contextmenu', (e) => { if (S.draft) { e.preventDefault(); finishDraft(); } });
@@ -766,6 +802,7 @@
 
     // a test and scripting hook; it reads state and measures points, nothing more
     window.__takeoff = { S, toScreen, toPage: (e) => toPage(e), summary: () => Q.summarize(S.project, S.scope === 'page' ? S.page : null), ready: () => !!S.pdf && els.canvas.dataset.ready === String(S.page) && !!S.detected[S.page] };
+    els.overlay.append(layers.items, layers.draft);
     renderConditions(); refreshToolbar();
   }
   init();

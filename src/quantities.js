@@ -122,5 +122,76 @@
     return q.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: 0 }) + ' ' + unit;
   }
 
-  return { UNIT, unitsPerPoint, itemQty, summarize, totalCost, summaryCsv, detailCsv, formatQty, csvField };
+  /**
+   * Things worth a second look in a takeoff, as [{ level: 'warn' | 'info', message }]. Heuristics, not proof: each is a question to ask the estimator.
+   */
+  function audit(project) {
+    const out = [];
+    const u = UNIT[project.units] || UNIT.imperial;
+    const byId = new Map(project.conditions.map((c) => [c.id, c]));
+    if (!project.conditions.length) out.push({ level: 'warn', message: 'There are no conditions.' });
+    // measurements on pages without a scale are not counted
+    const noScale = new Map();
+    for (const it of project.items) {
+      const c = byId.get(it.cond);
+      if (c && c.type !== 'count' && !(project.scales[it.page] && project.scales[it.page].mPerPt > 0)) noScale.set(it.page, (noScale.get(it.page) || 0) + 1);
+    }
+    for (const [pg, n] of noScale) out.push({ level: 'warn', message: `Page ${pg} has ${n} length or area measurement${n === 1 ? '' : 's'} but no scale, so they are not counted.` });
+    // shapes that are not shapes
+    for (const it of project.items) {
+      const c = byId.get(it.cond); if (!c) continue;
+      if (c.type === 'length' && it.pts.length < 2) out.push({ level: 'warn', message: `A "${c.name}" run on page ${it.page} has one point, so it measures nothing.` });
+      if (c.type === 'area' && it.pts.length < 3) out.push({ level: 'warn', message: `A "${c.name}" area on page ${it.page} has fewer than three points, so it measures nothing.` });
+    }
+    const rows = summarize(project);
+    for (const r of rows) {
+      const c = r.cond;
+      if (!r.items && !r.unscaled) out.push({ level: 'info', message: `Nothing is measured for "${c.name}".` });
+      if (c.type === 'area' && r.deduct > 0 && r.deduct >= r.gross) out.push({ level: 'warn', message: `Deductions for "${c.name}" (${formatQty(r.deduct, r.unit)}) are as large as the area (${formatQty(r.gross, r.unit)}), so the net is zero.` });
+      if (c.type === 'length' && !c.height && r.net > 0) out.push({ level: 'info', message: `"${c.name}" has no height, so there is no wall area to price.` });
+    }
+    // two counts almost on top of each other are usually one door clicked twice
+    for (const c of project.conditions) {
+      if (c.type !== 'count') continue;
+      const pts = project.items.filter((it) => it.cond === c.id);
+      let dup = 0;
+      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (pts[i].page === pts[j].page && G.dist(pts[i].pts[0], pts[j].pts[0]) < 3) dup++;
+      if (dup) out.push({ level: 'warn', message: `${dup} pair${dup === 1 ? '' : 's'} of "${c.name}" markers sit within 3 points of each other: possibly counted twice.` });
+    }
+    // tiny shapes are usually a stray click
+    for (const it of project.items) {
+      const c = byId.get(it.cond); if (!c || c.type === 'count') continue;
+      const q = itemQty(project, it, c);
+      if (q != null && q < (c.type === 'length' ? 0.25 : 1) * (project.units === 'metric' ? 0.3 : 1)) out.push({ level: 'info', message: `A "${c.name}" measurement on page ${it.page} is only ${formatQty(q, u[c.type])}: a stray click?` });
+    }
+    return out;
+  }
+
+  /**
+   * A plain-text summary of a takeoff for pasting into an AI assistant or a message: the quantities with their working, the scale and
+   * the assumptions behind them, and the audit findings. meta: { name }.
+   */
+  function aiSummary(project, meta) {
+    const rows = summarize(project);
+    const lines = [`# Takeoff${meta && meta.name ? ': ' + meta.name : ''}`, '', `Units: ${project.units}.`];
+    const pages = Object.keys(project.scales).map(Number).sort((a, b) => a - b);
+    lines.push(pages.length ? 'Scale: ' + pages.map((p) => `page ${p} ${project.scales[p].label || project.scales[p].mPerPt.toPrecision(4) + ' m per point'}${project.scales[p].source ? ' (' + project.scales[p].source + ')' : ''}`).join('; ') + '.' : 'Scale: none set.', '');
+    lines.push('## Quantities', '', '| Condition | Measured | Working | Priced quantity | Cost |', '| --- | ---: | --- | ---: | ---: |');
+    for (const r of rows) {
+      const c = r.cond, work = [];
+      if (c.type === 'area' && r.deduct > 0) work.push(`${formatQty(r.gross, r.unit)} gross − ${formatQty(r.deduct, r.unit)} deducted`);
+      if (r.derived && r.net > 0) work.push(r.derived.note + ' = ' + formatQty(r.derived.qty, r.derived.unit));
+      if (num(c.waste) > 0 && r.net > 0) work.push(`+${c.waste}% waste`);
+      lines.push(`| ${c.name} (${c.type}) | ${r.items || c.type === 'count' ? formatQty(r.net, r.unit) : 'not measured'} | ${work.join('; ') || ''} | ${r.net > 0 ? formatQty(r.billable.qty, r.billable.unit) : ''} | ${num(c.cost) && r.net > 0 ? '$' + Math.round(r.cost).toLocaleString('en-US') : ''} |`);
+    }
+    const total = totalCost(rows);
+    if (total > 0) lines.push('', `Total cost: $${Math.round(total).toLocaleString('en-US')}.`);
+    const found = audit(project);
+    lines.push('', '## Checks', '', ...(found.length ? found.map((f) => `- ${f.level === 'warn' ? 'Check' : 'Note'}: ${f.message}`) : ['- Nothing flagged.']));
+    lines.push('', '## Notes', '', "- Quantities are what was measured on the drawing at the stated scale. Heights, depths, waste and unit costs are the estimator's inputs.",
+      '- Lengths are measured gross, straight through openings; openings are counted separately.');
+    return lines.join('\n') + '\n';
+  }
+
+  return { UNIT, unitsPerPoint, itemQty, summarize, totalCost, summaryCsv, detailCsv, formatQty, csvField, audit, aiSummary };
 });

@@ -68,4 +68,4 @@ Clicks land on screen pixels, so precision depends on zoom: at 55% zoom one pixe
 
 ## What it does not do (yet)
 
-No automatic takeoff, symbol search or AI: it measures what you click. No curves or arcs (use short segments), no slope or pitch factors, no editing of a measurement's points after drawing (delete and redraw), no layers or revisions, and the interface is not tuned for touch screens. See the README's roadmap.
+No automatic takeoff or symbol search: it measures what you click. (An assistant can check and edit saved takeoffs over MCP, see [AI.md](AI.md), but it does not find things on a drawing.) No curves or arcs (use short segments), no slope or pitch factors, no editing of a measurement's points after drawing (delete and redraw), no layers or revisions, and the interface is not tuned for touch screens. See the README's roadmap.

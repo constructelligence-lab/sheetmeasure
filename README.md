@@ -18,12 +18,13 @@
 - **Deductions.** Draw an opening or void in Deduct mode and it comes off the area.
 - **Export.** Summary CSV (one line per condition), detail CSV (one line per measurement, so every number can be traced), copy-to-Excel, a PNG of the page with the measurements on it, and a `.takeoff.json` you can save and reload.
 - **Imperial and metric.** LF / SF / CY / EA, or m / m² / m³.
+- **Works with AI tools.** **Copy for AI** puts the quantities, their working and a set of checks on your clipboard for Claude, ChatGPT or any chat. An included **MCP server** lets Claude Code, Claude Desktop and Cursor read, audit and edit your saved takeoffs. See [Use it with AI tools](#use-it-with-ai-tools-claude-code-and-mcp).
 - **Private and offline.** Everything runs in the page. Measurements are kept in your browser's local storage and in files you save.
 - **Keyboard-friendly.** `V` select, `H` or `Space` pan, `R` rectangle, `D` deduct, `S` snap, `L` labels, `Shift` locks to 45°, `Enter` finishes, `Esc` cancels, `⌘/Ctrl+Z` undo, `⌘/Ctrl+wheel` zoom.
 
-| Start | Dark mode |
-| --- | --- |
-| <img src="assets/screenshots/empty.png" alt="Start screen with a drop zone for a PDF drawing" width="100%"> | <img src="assets/screenshots/dark.png" alt="Open Takeoff in dark mode with a measured plan" width="100%"> |
+| Start | Dark mode | AI tools |
+| --- | --- | --- |
+| <img src="assets/screenshots/empty.png" alt="Start screen with a drop zone for a PDF drawing" width="100%"> | <img src="assets/screenshots/dark.png" alt="Open Takeoff in dark mode with a measured plan" width="100%"> | <img src="assets/screenshots/ai.png" alt="The AI dialog: copy a summary for an assistant, or connect Claude Code over MCP" width="100%"> |
 
 ## Run it
 
@@ -35,11 +36,31 @@ npm start            # serves http://localhost:5174 with a tiny built-in server 
 
 Any static server works (`python3 -m http.server`). It needs `http://`, not `file://`, so the PDF worker can load. There is no build step and nothing to install to use it.
 
+## Use it with AI tools, Claude Code and MCP
+
+Open Takeoff does the measuring; an assistant is useful around it: checking a takeoff for omissions, drafting conditions, answering "does this add up?". Two ways to connect them, and nothing is sent anywhere unless you choose to.
+
+**1. Copy for AI.** One click copies the quantities with their working, the scale, your assumptions and the app's checks as text, ready to paste into any chat.
+
+**2. An MCP server** (`mcp/server.js`, no dependencies, no network) so Claude Code, Claude Desktop, Cursor and other [MCP](https://modelcontextprotocol.io) clients can work on your saved `.takeoff.json` files:
+
+```bash
+claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- node /path/to/open-takeoff/mcp/server.js
+```
+
+Then ask: *"Audit my takeoff and tell me what to double-check before I price it,"* or *"add conditions for footings, slab and rebar to bid.takeoff.json."*
+
+| Reads | Edits |
+| --- | --- |
+| `list_takeoff_files`, `get_quantities` (with working), `list_measurements`, `audit_takeoff`, `export_csv`, `parse_scale_text`, `convert_length` | `add_condition`, `set_scale`, `add_measurement` |
+
+The server only touches `.takeoff.json` files inside one folder, never deletes anything, and every number it returns traces back to a measurement a person made. It does not read PDFs or find things on a drawing. Full setup for Claude Code, Claude Desktop and Cursor, the tool reference and example prompts: **[docs/AI.md](docs/AI.md)**. A fully measured `samples/sample-plan.takeoff.json` is included to try it on.
+
 ## Is it right?
 
 A takeoff tool that gets the numbers wrong is worse than none, so the numbers are tested:
 
-- **Unit tests** (`npm test`) cover the geometry, scale parsing (`1/8" = 1'-0"`, `1:100`, `12'-6"`) and every quantity rule, with answers worked by hand.
+- **Unit tests** (`npm test`) cover the geometry, scale parsing (`1/8" = 1'-0"`, `1:100`, `12'-6"`) and every quantity rule, with answers worked by hand. They also drive the **MCP server** the way a client does (JSON-RPC over stdio): the quantities it returns, the files it writes, the audit findings, and that it refuses paths outside its folder.
 - **An end-to-end test** (`npm run test:e2e`) opens a generated sample plan in Chrome, measures it with real mouse clicks, and requires the quantities to match the drawing: 180 LF of partitions, 260 LF of perimeter, 4,000 SF of floor in six rooms, a 300 SF deduction, 49.4 CY of slab, 9 doors, 8 windows and 6 columns, to within 1% (2% for the small deduction; counts are exact). It also checks calibrating on a dimension string, undo and redo, selecting and deleting, CSV export, saving and loading a project file, reloading the page, the PNG export and metric units.
 
 Limits you should know: precision depends on zoom (at 55% zoom one pixel is about 0.2 ft at 1/8" scale, so zoom in for short runs); the scale presets assume the PDF page is the full-size sheet; it measures what you click and reads nothing from the drawing except the scale text. Check one dimension you know before trusting a sheet. [How it works](docs/HOW-IT-WORKS.md) explains the maths, the project file and the limits in full.
@@ -63,11 +84,14 @@ No automatic takeoff or symbol search, no curves or arcs, no slope or pitch fact
 index.html          the app
 src/geometry.js     lengths, areas, snapping       (Node + browser, tested)
 src/scale.js        scales, length parsing         (Node + browser, tested)
-src/quantities.js   quantities, cost, CSV          (Node + browser, tested)
+src/quantities.js   quantities, cost, CSV, audit   (Node + browser, tested)
+src/project.js      project model and file format  (Node + browser, tested)
 src/app.js          viewer, tools, panels
+mcp/server.js       MCP server for Claude Code and other clients
 vendor/pdfjs/       PDF.js 3.11.174 (Apache-2.0)
 samples/            sample plan + the quantities it contains
-scripts/            static server, sample generator
+scripts/            static server, sample generators
+docs/               how it works, using it with AI tools
 tests/              unit and end-to-end tests
 ```
 

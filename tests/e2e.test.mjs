@@ -25,11 +25,18 @@ test.before(async () => {
   base = `http://localhost:${server.address().port}/`;
   browser = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true, colorScheme: 'light' });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.replace(/\/$/, '') });
   page = await ctx.newPage();
   page.on('pageerror', (e) => { throw e; });
   await page.goto(base);
   await page.evaluate(() => localStorage.clear());
+  await page.waitForTimeout(1700); // let the entrance animation finish
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'empty.png') });
+  await page.click('#btn-ai');
+  await page.waitForSelector('#dlg-ai[open]');
+  await page.waitForTimeout(700);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'ai.png') });
+  await page.keyboard.press('Escape');
 });
 test.after(async () => { await browser?.close(); server.close(); });
 
@@ -48,12 +55,12 @@ test('the sample opens and its stated scale is found', async () => {
   assert.ok(s.scale.label.startsWith('1/8"'), s.scale.label);
   within(s.scale.mPerPt, (8 * 0.3048) / 72, 1e-6, 'scale');
   assert.match(await page.textContent('#scale-card'), /24\.0 × 18\.0 in sheet/);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'open.png') });
 });
 
 test('partitions: four runs measure 180 LF', async () => {
   await arm('Interior partitions');
   for (const [a, b] of truth.partitions.segmentsPt) { await click(a); await click(b); await page.keyboard.press('Enter'); }
+  await page.waitForSelector('#overlay .fresh-line', { state: 'attached', timeout: 3000 }); // a finished run animates in (attached: a straight line has no height to be 'visible')
   const r = (await rows())['Interior partitions'];
   assert.equal(r.items, 4);
   within(r.net, truth.partitions.totalLF, 0.01, 'partition LF');
@@ -106,7 +113,24 @@ test('counts: doors, windows and columns are exact', async () => {
   }
   const r = await rows();
   assert.equal(r['Doors'].net, 9); assert.equal(r['Windows'].net, 8); assert.equal(r['Columns'].net, 6);
-  if (SHOTS) { await page.keyboard.press('Escape'); await page.screenshot({ path: path.join(SHOTS, 'measured.png') }); }
+});
+
+test('Copy for AI puts a readable summary on the clipboard', async () => {
+  await page.click('#btn-ai-copy');
+  await page.waitForFunction(() => /Copied/.test(document.querySelector('#btn-ai-copy').textContent));
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(clip, /^Below is a construction takeoff I measured in Open Takeoff/);
+  assert.match(clip, /\| Interior partitions \(length\) \| 180 LF/);
+  assert.match(clip, /\| Doors \(count\) \| 9 EA/);
+  assert.match(clip, /## Checks/);
+  await page.click('#btn-ai');
+  await page.waitForSelector('#dlg-ai[open]');
+  assert.match(await page.textContent('#ai-cmd'), /claude mcp add open-takeoff/);
+  await page.click('#ai-copy-json');
+  const json = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(json.app, 'open-takeoff');
+  assert.equal(json.project.items.length, (await S()).items);
+  await page.keyboard.press('Escape');
 });
 
 test('undo and redo walk back through the work', async () => {

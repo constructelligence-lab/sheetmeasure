@@ -1,0 +1,626 @@
+{
+ "app": "open-takeoff",
+ "version": 1,
+ "savedAt": "2026-12-08T00:00:00.000Z",
+ "fingerprint": null,
+ "project": {
+  "units": "imperial",
+  "conditions": [
+   {
+    "id": "part",
+    "name": "Interior partitions",
+    "type": "length",
+    "color": "#ff9f0a",
+    "height": 9,
+    "depth": null,
+    "waste": 5,
+    "cost": 3.1
+   },
+   {
+    "id": "ext",
+    "name": "Exterior walls",
+    "type": "length",
+    "color": "#0a84ff",
+    "height": 12,
+    "depth": null,
+    "waste": 5,
+    "cost": 6.4
+   },
+   {
+    "id": "floor",
+    "name": "Flooring",
+    "type": "area",
+    "color": "#30d158",
+    "height": null,
+    "depth": null,
+    "waste": 10,
+    "cost": 4.25
+   },
+   {
+    "id": "slab",
+    "name": "Slab, 4 in",
+    "type": "area",
+    "color": "#bf5af2",
+    "height": null,
+    "depth": 4,
+    "waste": 0,
+    "cost": 165
+   },
+   {
+    "id": "door",
+    "name": "Doors",
+    "type": "count",
+    "color": "#ff453a",
+    "height": null,
+    "depth": null,
+    "waste": 0,
+    "cost": 480
+   },
+   {
+    "id": "win",
+    "name": "Windows",
+    "type": "count",
+    "color": "#64d2ff",
+    "height": null,
+    "depth": null,
+    "waste": 0,
+    "cost": 620
+   },
+   {
+    "id": "col",
+    "name": "Columns",
+    "type": "count",
+    "color": "#ffd60a",
+    "height": null,
+    "depth": null,
+    "waste": 0,
+    "cost": 350
+   }
+  ],
+  "scales": {
+   "1": {
+    "mPerPt": 0.03386666666666667,
+    "label": "1/8\" = 1'-0\"",
+    "source": "detected"
+   }
+  },
+  "items": [
+   {
+    "id": "m01",
+    "cond": "part",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      360
+     ],
+     [
+      720,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m02",
+    "cond": "part",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      630
+     ],
+     [
+      990,
+      630
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m03",
+    "cond": "part",
+    "page": 1,
+    "pts": [
+     [
+      540,
+      630
+     ],
+     [
+      540,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m04",
+    "cond": "part",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      540
+     ],
+     [
+      990,
+      540
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m05",
+    "cond": "ext",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      360
+     ],
+     [
+      990,
+      360
+     ],
+     [
+      990,
+      810
+     ],
+     [
+      270,
+      810
+     ],
+     [
+      270,
+      360
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m06",
+    "cond": "floor",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      360
+     ],
+     [
+      720,
+      360
+     ],
+     [
+      720,
+      630
+     ],
+     [
+      270,
+      630
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m07",
+    "cond": "floor",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      360
+     ],
+     [
+      990,
+      360
+     ],
+     [
+      990,
+      540
+     ],
+     [
+      720,
+      540
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m08",
+    "cond": "floor",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      540
+     ],
+     [
+      990,
+      540
+     ],
+     [
+      990,
+      630
+     ],
+     [
+      720,
+      630
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m09",
+    "cond": "floor",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      630
+     ],
+     [
+      540,
+      630
+     ],
+     [
+      540,
+      810
+     ],
+     [
+      270,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m10",
+    "cond": "floor",
+    "page": 1,
+    "pts": [
+     [
+      540,
+      630
+     ],
+     [
+      720,
+      630
+     ],
+     [
+      720,
+      810
+     ],
+     [
+      540,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m11",
+    "cond": "floor",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      630
+     ],
+     [
+      990,
+      630
+     ],
+     [
+      990,
+      810
+     ],
+     [
+      720,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m12",
+    "cond": "slab",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      360
+     ],
+     [
+      990,
+      360
+     ],
+     [
+      990,
+      810
+     ],
+     [
+      270,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m13",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      391.5,
+      630
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m14",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      625.5,
+      630
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m15",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      823.5,
+      630
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m16",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      445.5
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m17",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      571.5
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m18",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      540,
+      733.5
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m19",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      720,
+      733.5
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m20",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      360,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m21",
+    "cond": "door",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      481.5
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m22",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      405,
+      360
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m23",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      585,
+      360
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m24",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      855,
+      360
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m25",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      990,
+      450
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m26",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      990,
+      720
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m27",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      270,
+      702
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m28",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      630,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m29",
+    "cond": "win",
+    "page": 1,
+    "pts": [
+     [
+      855,
+      810
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m30",
+    "cond": "col",
+    "page": 1,
+    "pts": [
+     [
+      405,
+      450
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m31",
+    "cond": "col",
+    "page": 1,
+    "pts": [
+     [
+      585,
+      450
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m32",
+    "cond": "col",
+    "page": 1,
+    "pts": [
+     [
+      405,
+      576
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m33",
+    "cond": "col",
+    "page": 1,
+    "pts": [
+     [
+      585,
+      576
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m34",
+    "cond": "col",
+    "page": 1,
+    "pts": [
+     [
+      855,
+      450
+     ]
+    ],
+    "deduct": false
+   },
+   {
+    "id": "m35",
+    "cond": "col",
+    "page": 1,
+    "pts": [
+     [
+      855,
+      720
+     ]
+    ],
+    "deduct": false
+   }
+  ]
+ }
+}
