@@ -40,7 +40,7 @@ Any static server works (`python3 -m http.server`). It needs `http://`, not `fil
 A takeoff tool that gets the numbers wrong is worse than none, so the numbers are tested:
 
 - **Unit tests** (`npm test`) cover the geometry, scale parsing (`1/8" = 1'-0"`, `1:100`, `12'-6"`) and every quantity rule, with answers worked by hand.
-- **An end-to-end test** (`npm run test:e2e`) opens a generated sample plan in Chrome, measures it with real mouse clicks, and requires the quantities to match the drawing: 180 LF of partitions, 260 LF of perimeter, 4,000 SF of floor in six rooms, a 300 SF deduction, 49.4 CY of slab, 9 doors, 8 windows and 6 columns, to within 1%. It also checks calibrating on a dimension string, undo, CSV export, saving and reloading, and metric units.
+- **An end-to-end test** (`npm run test:e2e`) opens a generated sample plan in Chrome, measures it with real mouse clicks, and requires the quantities to match the drawing: 180 LF of partitions, 260 LF of perimeter, 4,000 SF of floor in six rooms, a 300 SF deduction, 49.4 CY of slab, 9 doors, 8 windows and 6 columns, to within 1% (2% for the small deduction; counts are exact). It also checks calibrating on a dimension string, undo and redo, selecting and deleting, CSV export, saving and loading a project file, reloading the page, the PNG export and metric units.
 
 Limits you should know: precision depends on zoom (at 55% zoom one pixel is about 0.2 ft at 1/8" scale, so zoom in for short runs); the scale presets assume the PDF page is the full-size sheet; it measures what you click and reads nothing from the drawing except the scale text. Check one dimension you know before trusting a sheet. [How it works](docs/HOW-IT-WORKS.md) explains the maths, the project file and the limits in full.
 

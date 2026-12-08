@@ -167,6 +167,35 @@ test('measurements survive a reload', async () => {
   assert.match(await page.textContent('#status-msg'), /Restored \d+ measurements/);
 });
 
+test('Save writes a project file and Load restores it', async () => {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
+  const file = path.join(os.tmpdir(), 'takeoff-test.takeoff.json');
+  await dl.saveAs(file);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(saved.app, 'open-takeoff');
+  assert.equal(saved.fingerprint.name, 'sample-plan.pdf');
+  const items = (await S()).items;
+  assert.equal(saved.project.items.length, items);
+  // remove two measurements, then load the file back
+  await page.keyboard.press('v'); await page.keyboard.press('Escape');
+  await click(truth.doors.centresPt[1]); await page.keyboard.press('Delete');
+  await click(truth.columns.centresPt[1]); await page.keyboard.press('Delete');
+  assert.equal((await S()).items, items - 2);
+  await page.setInputFiles('#file-json', file);
+  await page.waitForFunction((n) => window.__takeoff.S.project.items.length === n, items);
+  assert.equal((await S()).items, items);
+});
+
+test('Page PNG exports the sheet with the measurements on it', async () => {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-png')]);
+  const file = path.join(os.tmpdir(), 'takeoff-page.png');
+  await dl.saveAs(file);
+  const png = fs.readFileSync(file);
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+  assert.ok(w > 800 && h > 600 && Math.abs(w / h - 1728 / 1296) < 0.01, `png ${w}x${h}`);
+});
+
 test('metric: switching units converts heights and reports metres', async () => {
   await page.selectOption('#units', 'metric');
   const r = await rows();
