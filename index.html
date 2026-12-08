@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Open Takeoff: measure PDF construction drawings in your browser</title>
+<meta name="description" content="Free, open-source construction takeoff in the browser. Open a PDF plan, set the scale, measure lengths, areas and counts, and export the quantities. Nothing is uploaded.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor" opacity=".14"/><path d="M6 17 L6 7 L18 7 M6 17 L12 11 M10 17h8v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Open Takeoff</b><span class="tag">measure PDF plans in your browser</span></div>
+  <div class="top-actions">
+    <label class="units" title="Units for new measurements and conditions">Units
+      <select id="units"><option value="imperial">Imperial (ft, SF, CY)</option><option value="metric">Metric (m, m², m³)</option></select>
+    </label>
+    <button id="btn-open" class="btn primary" type="button">Open PDF</button>
+    <button id="btn-sample" class="btn" type="button">Try the sample</button>
+    <button id="btn-save" class="btn" type="button" title="Download measurements as a .takeoff.json file">Save</button>
+    <button id="btn-load" class="btn" type="button" title="Load a saved .takeoff.json file">Load</button>
+    <button id="btn-help" class="btn ghost" type="button" aria-label="Help and shortcuts">?</button>
+    <input id="file-pdf" type="file" accept="application/pdf,.pdf" hidden>
+    <input id="file-json" type="file" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<main class="app" id="app" hidden>
+  <aside class="side left" aria-label="Scale and conditions">
+    <section class="card" id="scale-card">
+      <h2>Scale <small id="scale-page"></small></h2>
+      <select id="scale-preset" aria-label="Drawing scale"></select>
+      <div class="row">
+        <button id="btn-calibrate" class="btn small" type="button">Calibrate on a known distance</button>
+      </div>
+      <label class="check"><input type="checkbox" id="scale-all"> Apply to all pages</label>
+      <div id="scale-detected" class="chips"></div>
+      <p id="scale-note" class="note"></p>
+    </section>
+    <section class="card" id="cond-card">
+      <h2>Conditions <button id="btn-add-cond" class="btn small" type="button">+ Add</button></h2>
+      <p class="note">Pick a condition, then click on the drawing to measure it.</p>
+      <ul id="cond-list" class="conds"></ul>
+    </section>
+  </aside>
+
+  <section class="work" aria-label="Drawing">
+    <div class="toolbar" role="toolbar" aria-label="Tools">
+      <div class="grp">
+        <button class="tool" id="t-select" type="button" title="Select (V)" aria-pressed="true">Select</button>
+        <button class="tool" id="t-pan" type="button" title="Pan (H, or hold Space)" aria-pressed="false">Pan</button>
+      </div>
+      <div class="grp">
+        <button class="tool" id="t-rect" type="button" title="Draw areas as rectangles (R)" aria-pressed="false">Rectangle</button>
+        <button class="tool" id="t-deduct" type="button" title="Next area is a deduction, such as an opening (D)" aria-pressed="false">Deduct</button>
+        <button class="tool" id="t-snap" type="button" title="Snap to existing points (S)" aria-pressed="true">Snap</button>
+        <button class="tool" id="t-labels" type="button" title="Quantity labels on the drawing (L)" aria-pressed="true">Labels</button>
+      </div>
+      <div class="grp">
+        <button class="tool" id="t-undo" type="button" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+        <button class="tool" id="t-redo" type="button" title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
+      </div>
+      <div class="grp">
+        <button class="tool sq" id="z-out" type="button" title="Zoom out (-)" aria-label="Zoom out">−</button>
+        <span id="z-val" class="zval">100%</span>
+        <button class="tool sq" id="z-in" type="button" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button class="tool" id="z-fit" type="button" title="Fit to width (0)">Fit</button>
+      </div>
+      <div class="grp pager">
+        <button class="tool sq" id="p-prev" type="button" title="Previous page (PageUp)" aria-label="Previous page">‹</button>
+        <span id="p-val" class="zval">1 / 1</span>
+        <button class="tool sq" id="p-next" type="button" title="Next page (PageDown)" aria-label="Next page">›</button>
+      </div>
+    </div>
+    <div id="viewport" class="viewport" tabindex="0">
+      <div id="stage" class="stage"><canvas id="pdf"></canvas><svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    </div>
+    <div class="status"><span id="status-msg"></span><span id="status-right"></span></div>
+  </section>
+
+  <aside class="side right" aria-label="Quantities">
+    <section class="card" id="res-card">
+      <h2>Quantities
+        <span class="seg" role="group" aria-label="Quantity scope"><button id="scope-page" type="button" aria-pressed="true">This page</button><button id="scope-all" type="button" aria-pressed="false">All pages</button></span>
+      </h2>
+      <div id="results"></div>
+      <div class="row end">
+        <button id="btn-csv" class="btn small" type="button">Summary CSV</button>
+        <button id="btn-csv-detail" class="btn small" type="button">Detail CSV</button>
+        <button id="btn-copy" class="btn small" type="button" title="Copy as tab-separated text to paste into Excel">Copy</button>
+        <button id="btn-png" class="btn small" type="button" title="Download this page with its measurements drawn on it">Page PNG</button>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<section id="empty" class="empty">
+  <div class="drop" id="drop">
+    <svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><rect x="8" y="6" width="40" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 22h24M16 32h24M16 42h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M42 46l12 8m0 0v-8m0 8h-8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    <h1>Measure a PDF plan. Nothing leaves your browser.</h1>
+    <p>Drop a PDF drawing here, set the scale, then measure lengths, areas and counts and export the quantities to Excel.</p>
+    <p class="actions"><button id="empty-open" class="btn primary big" type="button">Open a PDF</button><button id="empty-sample" class="btn big" type="button">Try the sample plan</button></p>
+    <ul class="points">
+      <li><b>Private.</b> The PDF is read on your machine. There is no server, no account and no upload.</li>
+      <li><b>Checked.</b> The tests measure a drawing with known quantities and require the app to match.</li>
+      <li><b>Open.</b> MIT licence. Quantities carry their working: scale, height, depth and waste are all shown.</li>
+    </ul>
+    <p class="small muted">A takeoff tool measures what is on the sheet. It does not read the drawing for you, so check scale and quantities before you price from them.</p>
+  </div>
+</section>
+
+<dialog id="dlg-cond">
+  <form method="dialog" id="form-cond">
+    <h3 id="cond-title">Condition</h3>
+    <label>Name<input id="c-name" required maxlength="60" autocomplete="off"></label>
+    <fieldset class="types"><legend>Measures</legend>
+      <label><input type="radio" name="c-type" value="length"> Length <small>walls, pipe, curb</small></label>
+      <label><input type="radio" name="c-type" value="area"> Area <small>floors, slab, roof</small></label>
+      <label><input type="radio" name="c-type" value="count"> Count <small>doors, fixtures</small></label>
+    </fieldset>
+    <div class="colors" id="c-colors" role="group" aria-label="Colour"></div>
+    <div class="two">
+      <label id="c-height-l">Height<input id="c-height" type="number" min="0" step="any" placeholder="optional"><small id="c-height-u"></small></label>
+      <label id="c-depth-l">Depth<input id="c-depth" type="number" min="0" step="any" placeholder="optional"><small id="c-depth-u"></small></label>
+      <label>Waste %<input id="c-waste" type="number" min="0" max="100" step="any" value="0"></label>
+      <label>Unit cost<input id="c-cost" type="number" min="0" step="any" placeholder="optional"><small id="c-cost-u"></small></label>
+    </div>
+    <p class="note" id="c-help"></p>
+    <div class="dlg-actions"><button type="button" id="c-delete" class="btn danger">Delete</button><span class="grow"></span><button type="button" id="c-cancel" class="btn">Cancel</button><button type="submit" id="c-save" class="btn primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-calib">
+  <form method="dialog" id="form-calib">
+    <h3>Calibrate the scale</h3>
+    <p class="note">You picked two points on the drawing. Enter the real distance between them, from a dimension string or a known size.</p>
+    <label>Real distance<input id="k-dist" autocomplete="off" placeholder="e.g. 80'-0&quot;, 12.5, 3.2m, 450mm" required></label>
+    <p id="k-preview" class="note"></p>
+    <div class="dlg-actions"><span class="grow"></span><button type="button" id="k-cancel" class="btn">Cancel</button><button type="submit" id="k-apply" class="btn primary">Set scale</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-help">
+  <form method="dialog">
+    <h3>How it works</h3>
+    <ol class="steps">
+      <li><b>Open a PDF</b> plan, or try the sample.</li>
+      <li><b>Set the scale.</b> Pick it from the list, use the one the sheet states, or click two points a known distance apart and type the distance.</li>
+      <li><b>Pick a condition</b>, then click on the drawing. Lines and areas take a click per corner: <kbd>Enter</kbd> or a double-click finishes, <kbd>Esc</kbd> cancels, <kbd>Backspace</kbd> removes the last point.</li>
+      <li><b>Read the quantities</b> on the right and export them.</li>
+    </ol>
+    <h3>Keys</h3>
+    <p class="keys"><kbd>V</kbd> select · <kbd>H</kbd> or hold <kbd>Space</kbd> pan · <kbd>R</kbd> rectangle · <kbd>D</kbd> deduct · <kbd>S</kbd> snap · <kbd>L</kbd> labels · <kbd>Shift</kbd> while drawing locks to 45° · <kbd>Delete</kbd> removes the selected measurement · <kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom · <kbd>PageUp</kbd> <kbd>PageDown</kbd> pages · <kbd>⌘/Ctrl</kbd>+wheel zooms</p>
+    <h3>Be careful with</h3>
+    <ul class="warn">
+      <li>Scale presets assume the PDF is printed at full sheet size. A drawing shrunk to fit a letter page needs calibrating on a known dimension.</li>
+      <li>Measure a dimension you know before you trust the rest of the sheet.</li>
+      <li>Quantities are what you measured. Waste, heights, depths and costs are yours to set.</li>
+    </ul>
+    <p class="small muted">Everything runs in this page. Measurements are kept in your browser's local storage and in files you save; nothing is sent anywhere.</p>
+    <div class="dlg-actions"><span class="grow"></span><button class="btn primary" value="close">Close</button></div>
+  </form>
+</dialog>
+
+<script src="vendor/pdfjs/pdf.min.js"></script>
+<script src="src/geometry.js"></script>
+<script src="src/scale.js"></script>
+<script src="src/quantities.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>

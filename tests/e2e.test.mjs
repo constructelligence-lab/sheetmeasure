@@ -1,0 +1,206 @@
+/* End-to-end: drives the real app in Chrome with real mouse clicks on the sample plan, whose quantities are known exactly
+ * (samples/sample-plan.truth.json), and requires the app to agree. Needs Google Chrome and playwright-core:
+ *   npm i --no-save playwright-core && npm run test:e2e
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const { chromium } = require('playwright-core');
+const server = require('../scripts/serve.js');
+const truth = JSON.parse(fs.readFileSync(path.join(root, 'samples', 'sample-plan.truth.json'), 'utf8'));
+const SHOTS = process.env.SHOTS; // set to a folder to also write screenshots
+
+let browser, page, base;
+const within = (actual, expected, pct, what) => assert.ok(Math.abs(actual - expected) <= expected * pct, `${what}: ${actual} is not within ${pct * 100}% of ${expected}`);
+
+test.before(async () => {
+  await new Promise((r) => (server.listening ? r() : server.once('listening', r)));
+  base = `http://localhost:${server.address().port}/`;
+  browser = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true, colorScheme: 'light' });
+  page = await ctx.newPage();
+  page.on('pageerror', (e) => { throw e; });
+  await page.goto(base);
+  await page.evaluate(() => localStorage.clear());
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'empty.png') });
+});
+test.after(async () => { await browser?.close(); server.close(); });
+
+const S = () => page.evaluate(() => ({ items: window.__takeoff.S.project.items.length, scale: window.__takeoff.S.project.scales[window.__takeoff.S.page], page: window.__takeoff.S.page }));
+const rows = () => page.evaluate(() => Object.fromEntries(window.__takeoff.summary().map((r) => [r.cond.name, { net: r.net, gross: r.gross, deduct: r.deduct, unit: r.unit, items: r.items, derived: r.derived && r.derived.qty, billable: r.billable.qty }])));
+const screen = (pt) => page.evaluate((p) => window.__takeoff.toScreen(p), pt);
+const arm = (name) => page.locator('.cond', { hasText: name }).first().click();
+async function click(pt, opts) { const [x, y] = await screen(pt); await page.mouse.click(x, y, opts); }
+
+test('the sample opens and its stated scale is found', async () => {
+  await page.click('#empty-sample');
+  await page.waitForFunction(() => window.__takeoff.ready());
+  const s = await S();
+  assert.ok(s.scale, 'a scale was applied');
+  assert.equal(s.scale.source, 'detected');
+  assert.ok(s.scale.label.startsWith('1/8"'), s.scale.label);
+  within(s.scale.mPerPt, (8 * 0.3048) / 72, 1e-6, 'scale');
+  assert.match(await page.textContent('#scale-card'), /24\.0 × 18\.0 in sheet/);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'open.png') });
+});
+
+test('partitions: four runs measure 180 LF', async () => {
+  await arm('Interior partitions');
+  for (const [a, b] of truth.partitions.segmentsPt) { await click(a); await click(b); await page.keyboard.press('Enter'); }
+  const r = (await rows())['Interior partitions'];
+  assert.equal(r.items, 4);
+  within(r.net, truth.partitions.totalLF, 0.01, 'partition LF');
+  within(r.derived, truth.partitions.totalLF * 9, 0.01, 'wall area at 9 ft');
+  within(r.billable, truth.partitions.totalLF * 9 * 1.05, 0.01, 'with 5% waste');
+});
+
+test('exterior walls: a closed run measures the perimeter, double-click finishes', async () => {
+  await arm('Exterior walls');
+  const b = truth.building.polygonPt;
+  for (const p of [b[0], b[1], b[2], b[3]]) await click(p);
+  const [x, y] = await screen(b[0]);
+  await page.mouse.dblclick(x, y); // back to the start: the last point plus the first
+  const r = (await rows())['Exterior walls'];
+  within(r.net, truth.building.perimeterLF, 0.01, 'perimeter LF');
+});
+
+test('rooms: rectangles measure 4,000 SF, and a deduction comes off', async () => {
+  await arm('Flooring');
+  await page.keyboard.press('r');
+  for (const room of truth.rooms) { await click(room.polygonPt[0]); await click(room.polygonPt[2]); }
+  let r = (await rows())['Flooring'];
+  assert.equal(r.items, 6);
+  within(r.net, truth.building.areaSF, 0.01, 'floor SF');
+  // deduct the break room
+  await page.keyboard.press('d');
+  const br = truth.rooms.find((x) => x.name === 'BREAK ROOM');
+  await click(br.polygonPt[0]); await click(br.polygonPt[2]);
+  r = (await rows())['Flooring'];
+  within(r.deduct, br.areaSF, 0.02, 'deducted SF');
+  within(r.net, truth.building.areaSF - br.areaSF, 0.01, 'net floor SF');
+  await page.keyboard.press('d'); await page.keyboard.press('r');
+});
+
+test('slab: area with a depth reports cubic yards', async () => {
+  await arm('Slab, 4 in');
+  await page.keyboard.press('r');
+  const b = truth.building.polygonPt;
+  await click(b[0]); await click(b[2]);
+  const r = (await rows())['Slab, 4 in'];
+  within(r.net, truth.building.areaSF, 0.01, 'slab SF');
+  within(r.derived, (truth.building.areaSF * (4 / 12)) / 27, 0.01, 'slab CY'); // about 49.4 CY
+  await page.keyboard.press('r');
+});
+
+test('counts: doors, windows and columns are exact', async () => {
+  for (const [cond, key] of [['Doors', 'doors'], ['Windows', 'windows'], ['Columns', 'columns']]) {
+    await arm(cond);
+    for (const p of truth[key].centresPt) await click(p);
+  }
+  const r = await rows();
+  assert.equal(r['Doors'].net, 9); assert.equal(r['Windows'].net, 8); assert.equal(r['Columns'].net, 6);
+  if (SHOTS) { await page.keyboard.press('Escape'); await page.screenshot({ path: path.join(SHOTS, 'measured.png') }); }
+});
+
+test('undo and redo walk back through the work', async () => {
+  const before = (await S()).items;
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  assert.equal((await S()).items, before - 1);
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal((await S()).items, before);
+});
+
+test('select and delete a measurement', async () => {
+  await page.keyboard.press('v');
+  const col = truth.columns.centresPt[0];
+  await click(col);
+  await page.waitForFunction(() => window.__takeoff.S.selected);
+  const before = (await S()).items;
+  await page.keyboard.press('Delete');
+  assert.equal((await S()).items, before - 1);
+  await page.keyboard.press('Control+z');
+  assert.equal((await S()).items, before);
+});
+
+test('calibrating on the 80 ft dimension string gives the same scale', async () => {
+  const y = truth.building.heightFt + 6; // the dimension line, 6 ft below the building
+  const px = (x, yy) => [(30 + x) * 9, (40 + yy) * 9];
+  await page.click('#btn-calibrate');
+  await click(px(0, y)); await click(px(80, y));
+  await page.fill('#k-dist', `80'-0"`);
+  await page.click('#k-apply');
+  const s = await S();
+  assert.equal(s.scale.source, 'calibrated');
+  within(s.scale.mPerPt, (8 * 0.3048) / 72, 0.01, 'calibrated scale');
+  // go back to the stated scale for the rest
+  await page.selectOption('#scale-preset', { label: '1/8" = 1\'-0"' });
+  assert.equal((await S()).scale.source, 'preset');
+});
+
+test('summary CSV carries the numbers', async () => {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-csv')]);
+  const file = path.join(os.tmpdir(), 'takeoff-summary.csv');
+  await dl.saveAs(file);
+  const csv = fs.readFileSync(file, 'utf8').replace(/^﻿/, '').split(/\r?\n/);
+  assert.ok(csv[0].startsWith('Condition,Type,Items'));
+  const doors = csv.find((l) => l.startsWith('Doors,'));
+  assert.ok(doors && doors.split(',')[5] === '9', doors);
+  const part = csv.find((l) => l.startsWith('Interior partitions'));
+  within(+part.split(',')[5], 180, 0.01, 'CSV partition LF');
+});
+
+test('measurements survive a reload', async () => {
+  const items = (await S()).items;
+  await page.waitForTimeout(500); // autosave debounce
+  await page.reload();
+  await page.click('#empty-sample');
+  await page.waitForFunction(() => window.__takeoff.ready());
+  assert.equal((await S()).items, items);
+  assert.match(await page.textContent('#status-msg'), /Restored \d+ measurements/);
+});
+
+test('metric: switching units converts heights and reports metres', async () => {
+  await page.selectOption('#units', 'metric');
+  const r = await rows();
+  assert.equal(r['Interior partitions'].unit, 'm');
+  within(r['Interior partitions'].net, 180 * 0.3048, 0.01, 'partition metres');
+  await page.selectOption('#units', 'imperial');
+});
+
+test('dark scheme renders', async () => {
+  if (!SHOTS) return;
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS, 'dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+});
+
+test('screenshot for the README: a clean takeoff', async () => {
+  if (!SHOTS) return;
+  await page.evaluate(() => { window.__takeoff.S.fp = null; localStorage.clear(); }); // fp null: the unload autosave must not write the old project back
+  await page.reload();
+  await page.click('#empty-sample');
+  await page.waitForFunction(() => window.__takeoff.ready());
+  await arm('Interior partitions');
+  for (const [a, b] of truth.partitions.segmentsPt) { await click(a); await click(b); await page.keyboard.press('Enter'); }
+  await arm('Flooring');
+  await page.keyboard.press('r');
+  for (const room of truth.rooms) { await click(room.polygonPt[0]); await click(room.polygonPt[2]); }
+  await page.keyboard.press('r');
+  await arm('Doors');
+  for (const p of truth.doors.centresPt) await click(p);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, 'hero.png') });
+  assert.equal((await rows())['Doors'].net, 9);
+});

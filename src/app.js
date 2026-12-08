@@ -1,0 +1,772 @@
+/* Open Takeoff: the browser app. Geometry, scale and quantity maths live in geometry.js, scale.js and quantities.js (tested in Node);
+ * this file is the PDF viewer, the drawing tools, the panels and persistence. Everything stays on the device. */
+(function () {
+  'use strict';
+  const G = window.TakeoffGeometry, SC = window.TakeoffScale, Q = window.TakeoffQuantities;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+
+  const $ = (s) => document.querySelector(s);
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const PALETTE = ['#ff453a', '#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#bf5af2', '#ff375f', '#8e8e93'];
+  const LS_COND = 'open-takeoff:conditions:v1';
+  const lsKey = (fp) => `open-takeoff:project:v1:${fp.name}:${fp.size}:${fp.pages}`;
+
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(kid));
+    return e;
+  }
+  function sv(tag, attrs) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    return e;
+  }
+
+  // ── state ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const defaultConditions = () => [
+    { id: uid(), name: 'Interior partitions', type: 'length', color: '#ff9f0a', height: 9, depth: null, waste: 5, cost: 0 },
+    { id: uid(), name: 'Exterior walls', type: 'length', color: '#0a84ff', height: 12, depth: null, waste: 5, cost: 0 },
+    { id: uid(), name: 'Flooring', type: 'area', color: '#30d158', height: null, depth: null, waste: 10, cost: 0 },
+    { id: uid(), name: 'Slab, 4 in', type: 'area', color: '#bf5af2', height: null, depth: 4, waste: 0, cost: 0 },
+    { id: uid(), name: 'Doors', type: 'count', color: '#ff453a', height: null, depth: null, waste: 0, cost: 0 },
+    { id: uid(), name: 'Windows', type: 'count', color: '#64d2ff', height: null, depth: null, waste: 0, cost: 0 },
+    { id: uid(), name: 'Columns', type: 'count', color: '#ffd60a', height: null, depth: null, waste: 0, cost: 0 },
+  ];
+  function savedConditions(units) {
+    try {
+      const c = JSON.parse(localStorage.getItem(LS_COND) || 'null');
+      if (c && c.units === units && Array.isArray(c.list) && c.list.length) return c.list.map(cleanCondition).filter(Boolean);
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  const newProject = (units) => ({ units: units || 'imperial', conditions: savedConditions(units || 'imperial') || defaultConditions(), scales: {}, items: [] });
+
+  const S = {
+    pdf: null, fp: null, page: 1, numPages: 0, zoom: 1, pageSize: { w: 612, h: 792 },
+    project: newProject('imperial'),
+    tool: 'select',            // select | pan | draw | calibrate
+    cond: null,                // armed condition id
+    rect: false, deduct: false, snap: true, labels: true, scope: 'page',
+    selected: null, draft: null, calib: null, hover: null, cursor: null,
+    undo: [], redo: [], detected: {}, renderToken: 0, spaceDown: false,
+  };
+  const els = {};
+
+  // ── project helpers ─────────────────────────────────────────────────────────────────────────────────────────────────
+  const condById = (id) => S.project.conditions.find((c) => c.id === id);
+  const units = () => Q.UNIT[S.project.units];
+  function cleanCondition(c) {
+    if (!c || typeof c !== 'object' || !['length', 'area', 'count'].includes(c.type)) return null;
+    const n = (v) => (Number.isFinite(+v) && v !== '' && v !== null ? +v : null);
+    return { id: String(c.id || uid()), name: String(c.name || 'Untitled').slice(0, 60), type: c.type, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : PALETTE[5], height: n(c.height), depth: n(c.depth), waste: n(c.waste) || 0, cost: n(c.cost) || 0 };
+  }
+  function cleanProject(p) {
+    if (!p || !Array.isArray(p.conditions) || !Array.isArray(p.items)) throw new Error('This is not an Open Takeoff project file.');
+    const out = { units: p.units === 'metric' ? 'metric' : 'imperial', conditions: p.conditions.map(cleanCondition).filter(Boolean), scales: {}, items: [] };
+    for (const [pg, s] of Object.entries(p.scales || {})) if (s && s.mPerPt > 0) out.scales[+pg] = { mPerPt: +s.mPerPt, label: String(s.label || ''), source: String(s.source || 'saved') };
+    const ids = new Set(out.conditions.map((c) => c.id));
+    for (const it of p.items) {
+      if (!it || !ids.has(it.cond) || !Array.isArray(it.pts) || !it.pts.every((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) continue;
+      out.items.push({ id: String(it.id || uid()), cond: it.cond, page: Math.max(1, Math.round(+it.page || 1)), pts: it.pts.map((q) => [+q[0], +q[1]]), deduct: !!it.deduct });
+    }
+    return out;
+  }
+  function commit() {
+    S.undo.push(JSON.stringify(S.project));
+    if (S.undo.length > 100) S.undo.shift();
+    S.redo.length = 0;
+  }
+  function restore(json) {
+    S.project = JSON.parse(json);
+    if (S.selected && !S.project.items.some((i) => i.id === S.selected)) S.selected = null;
+    if (S.cond && !condById(S.cond)) { S.cond = null; if (S.tool === 'draw') S.tool = 'select'; }
+    changed();
+  }
+  function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.project)); restore(S.undo.pop()); }
+  function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.project)); restore(S.redo.pop()); }
+  let saveTimer = 0;
+  function changed(skipSave) {
+    refreshAll();
+    if (skipSave === 'nosave') return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(autosave, 300);
+  }
+  function autosave() {
+    if (!S.fp) return;
+    try { localStorage.setItem(lsKey(S.fp), JSON.stringify(S.project)); setRight(); } catch (e) { setStatus('Could not save in this browser (storage full or blocked). Use Save to keep your work.'); }
+    try { localStorage.setItem(LS_COND, JSON.stringify({ units: S.project.units, list: S.project.conditions })); } catch (e) { /* ignore */ }
+  }
+
+  // ── PDF ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  async function openPdf(buf, name) {
+    setStatus('Opening ' + name + '…');
+    let pdf;
+    try { pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; }
+    catch (e) { setStatus('That file could not be read as a PDF.'); return; }
+    S.pdf = pdf; S.numPages = pdf.numPages;
+    S.fp = { name, size: buf.byteLength, pages: pdf.numPages };
+    let restored = 0;
+    try {
+      const raw = localStorage.getItem(lsKey(S.fp));
+      if (raw) { S.project = cleanProject(JSON.parse(raw)); restored = S.project.items.length; } else S.project = newProject(S.project.units);
+    } catch (e) { S.project = newProject(S.project.units); }
+    S.undo = []; S.redo = []; S.selected = null; S.draft = null; S.calib = null; S.detected = {}; S.page = 1;
+    S.cond = null; S.tool = 'select';
+    els.empty.hidden = true; els.app.hidden = false;
+    els.units.value = S.project.units;
+    await goto(1, true);
+    refreshAll();
+    setStatus(restored ? `Restored ${restored} measurement${restored === 1 ? '' : 's'} saved in this browser for ${name}.` : `${name}: ${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}. Set the scale, then pick a condition and click on the drawing.`);
+  }
+
+  async function goto(n, fit) {
+    S.page = clamp(n, 1, S.numPages);
+    S.draft = null; S.calib = null; S.selected = null;
+    const page = await S.pdf.getPage(S.page);
+    const vp = page.getViewport({ scale: 1 });
+    S.pageSize = { w: vp.width, h: vp.height };
+    if (fit) S.zoom = clamp((els.viewport.clientWidth - 34) / vp.width, 0.1, 8);
+    layoutStage();
+    refreshAll();
+    await renderPage();
+    detectScale(page);
+    els.viewport.scrollTop = 0;
+  }
+
+  function layoutStage() {
+    const { w, h } = S.pageSize;
+    els.stage.style.width = Math.round(w * S.zoom) + 'px';
+    els.stage.style.height = Math.round(h * S.zoom) + 'px';
+    els.overlay.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    els.zval.textContent = Math.round(S.zoom * 100) + '%';
+  }
+
+  let renderTimer = 0, renderTask = null;
+  function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(renderPage, 140); }
+  async function renderPage() {
+    if (!S.pdf) return;
+    const token = ++S.renderToken;
+    const page = await S.pdf.getPage(S.page);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { w, h } = S.pageSize;
+    let scale = S.zoom * dpr;
+    const MAX_PIXELS = 18e6;
+    if (w * h * scale * scale > MAX_PIXELS) scale = Math.sqrt(MAX_PIXELS / (w * h));
+    const vp = page.getViewport({ scale });
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, Math.floor(vp.width)); tmp.height = Math.max(1, Math.floor(vp.height));
+    if (renderTask) { try { renderTask.cancel(); } catch (e) { /* ignore */ } }
+    renderTask = page.render({ canvasContext: tmp.getContext('2d'), viewport: vp });
+    try { await renderTask.promise; } catch (e) { if (e && e.name === 'RenderingCancelledException') return; throw e; }
+    if (token !== S.renderToken) return;
+    els.canvas.width = tmp.width; els.canvas.height = tmp.height;
+    els.canvas.getContext('2d').drawImage(tmp, 0, 0);
+    els.canvas.dataset.ready = String(S.page);
+  }
+
+  async function detectScale(page) {
+    const n = S.page;
+    if (S.detected[n]) { renderScaleCard(); return; }
+    let text = '';
+    try { const tc = await page.getTextContent(); text = tc.items.map((i) => i.str).join('  '); } catch (e) { /* scanned or odd PDF */ }
+    const r = SC.parseScaleText(text);
+    S.detected[n] = r;
+    // One distinct scale stated and none chosen yet: use it, and say so. Several or none: offer chips, never guess.
+    if (!S.project.scales[n] && r.scales.length === 1 && !r.notToScale) {
+      setScale(n, { mPerPt: r.scales[0].mPerPt, label: r.scales[0].label, source: 'detected' }, false, true);
+      setStatus(`Using the scale this sheet states, ${r.scales[0].label}. Check it against a dimension you know before you rely on it.`);
+    }
+    if (n === S.page) renderScaleCard();
+  }
+
+  function setScale(page, scale, all, quiet) {
+    if (!quiet) commit();
+    const pages = all ? Array.from({ length: S.numPages }, (_, i) => i + 1) : [page];
+    for (const p of pages) S.project.scales[p] = { mPerPt: scale.mPerPt, label: scale.label, source: scale.source };
+    changed();
+  }
+
+  // ── coordinates ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  function toPage(e) {
+    const r = els.overlay.getBoundingClientRect();
+    return [(e.clientX - r.left) / S.zoom, (e.clientY - r.top) / S.zoom];
+  }
+  function toScreen(pt) {
+    const r = els.overlay.getBoundingClientRect();
+    return [r.left + pt[0] * S.zoom, r.top + pt[1] * S.zoom];
+  }
+  const pageItems = () => S.project.items.filter((i) => i.page === S.page);
+  function snapCandidates() {
+    const out = [];
+    for (const it of pageItems()) for (const p of it.pts) out.push(p);
+    if (S.draft && S.draft.pts) for (const p of S.draft.pts) out.push(p);
+    return out;
+  }
+  function resolvePoint(e, from) {
+    let p = toPage(e);
+    if (e.shiftKey && from) p = G.constrain(p, from, 45);
+    if (S.snap) { const s = G.snapPoint(p, snapCandidates(), 10 / S.zoom); if (s.snapped) return s.pt; }
+    return p;
+  }
+
+  // ── drawing the overlay ─────────────────────────────────────────────────────────────────────────────────────────────
+  function build(zoom, opts) {
+    opts = opts || {};
+    const k = 1 / zoom, g = sv('g');
+    const stroke = (px) => px * k;
+    const label = (pt, text, selected) => {
+      const t = sv('text', { x: pt[0], y: pt[1] - 6 * k, 'text-anchor': 'middle', 'font-size': 12 * k, 'font-family': '-apple-system, Helvetica, Arial, sans-serif', 'font-weight': 700, fill: '#fff', stroke: 'rgba(0,0,0,.78)', 'stroke-width': 3.4 * k, 'paint-order': 'stroke', 'stroke-linejoin': 'round' });
+      t.textContent = text; if (selected) t.setAttribute('fill', '#ffe27a');
+      return t;
+    };
+    for (const it of S.project.items) {
+      if (it.page !== S.page) continue;
+      const c = condById(it.cond); if (!c) continue;
+      const sel = it.id === S.selected && !opts.export;
+      const pts = it.pts.map((p) => p.join(',')).join(' ');
+      if (c.type === 'length') {
+        if (sel) g.append(sv('polyline', { points: pts, fill: 'none', stroke: '#fff', 'stroke-width': stroke(7), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.9 }));
+        g.append(sv('polyline', { points: pts, fill: 'none', stroke: c.color, 'stroke-width': stroke(3.2), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      } else if (c.type === 'area') {
+        const ded = it.deduct;
+        g.append(sv('polygon', { points: pts, fill: ded ? '#ff3b30' : c.color, 'fill-opacity': ded ? 0.28 : 0.24, stroke: sel ? '#fff' : c.color, 'stroke-width': stroke(sel ? 3.5 : 2.2), 'stroke-dasharray': ded ? `${6 * k} ${4 * k}` : 'none', 'stroke-linejoin': 'round' }));
+        if (sel) g.append(sv('polygon', { points: pts, fill: 'none', stroke: c.color, 'stroke-width': stroke(1.6), 'stroke-linejoin': 'round' }));
+      } else {
+        const p = it.pts[0];
+        if (sel) g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(10.5), fill: 'none', stroke: '#fff', 'stroke-width': stroke(2.5) }));
+        g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(7), fill: c.color, stroke: '#fff', 'stroke-width': stroke(2) }));
+      }
+      if (S.labels && c.type !== 'count') {
+        const q = Q.itemQty(S.project, it, c);
+        const pos = c.type === 'length' ? G.midpointAlong(it.pts) : G.centroid(it.pts);
+        g.append(label(c.type === 'area' ? [pos[0], pos[1] + 4 * k] : pos, (it.deduct ? '−' : '') + Q.formatQty(q, units()[c.type]), sel));
+      }
+      if (sel) for (const p of it.pts) if (c.type !== 'count') g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(4), fill: '#fff', stroke: c.color, 'stroke-width': stroke(1.6) }));
+    }
+    if (!opts.export) {
+      const d = S.draft;
+      if (d) {
+        const c = condById(d.cond);
+        const live = d.cursor ? d.pts.concat([d.cursor]) : d.pts.slice();
+        const col = d.deduct ? '#ff3b30' : (c ? c.color : '#0a84ff');
+        if (d.kind === 'area' && live.length > 2) g.append(sv('polygon', { points: live.map((p) => p.join(',')).join(' '), fill: col, 'fill-opacity': 0.18, stroke: 'none' }));
+        g.append(sv(d.kind === 'area' ? 'polygon' : 'polyline', { points: live.map((p) => p.join(',')).join(' '), fill: 'none', stroke: col, 'stroke-width': stroke(2.4), 'stroke-dasharray': `${7 * k} ${4 * k}`, 'stroke-linejoin': 'round' }));
+        for (const p of d.pts) g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(3.6), fill: '#fff', stroke: col, 'stroke-width': stroke(1.6) }));
+      }
+      if (S.calib) {
+        const pts = S.calib.cursor && S.calib.pts.length === 1 ? S.calib.pts.concat([S.calib.cursor]) : S.calib.pts;
+        if (pts.length === 2) g.append(sv('line', { x1: pts[0][0], y1: pts[0][1], x2: pts[1][0], y2: pts[1][1], stroke: '#ff3b30', 'stroke-width': stroke(2.4), 'stroke-dasharray': `${6 * k} ${4 * k}` }));
+        for (const p of S.calib.pts) g.append(sv('circle', { cx: p[0], cy: p[1], r: stroke(5), fill: '#fff', stroke: '#ff3b30', 'stroke-width': stroke(2) }));
+      }
+      if (S.hover && (S.tool === 'draw' || S.tool === 'calibrate')) g.append(sv('circle', { cx: S.hover.pt[0], cy: S.hover.pt[1], r: stroke(S.hover.snapped ? 6 : 3), fill: S.hover.snapped ? 'rgba(10,132,255,.25)' : 'none', stroke: S.hover.snapped ? '#0a84ff' : 'rgba(0,0,0,.5)', 'stroke-width': stroke(1.5) }));
+    }
+    return g;
+  }
+  let drawQueued = false;
+  function drawOverlay() {
+    if (drawQueued) return; drawQueued = true;
+    requestAnimationFrame(() => { drawQueued = false; els.overlay.replaceChildren(build(S.zoom)); });
+  }
+
+  // ── tools ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  function setTool(t) {
+    S.tool = t; S.draft = null; if (t !== 'calibrate') S.calib = null;
+    refreshToolbar(); drawOverlay(); updateCursorClass();
+  }
+  function armCondition(id) {
+    S.cond = id; S.selected = null;
+    const c = condById(id);
+    if (!c) return;
+    if (c.type !== 'area') { S.rect = false; S.deduct = false; }
+    setTool('draw');
+    renderConditions(); refreshToolbar();
+    setStatus(hintFor(c));
+  }
+  function hintFor(c) {
+    if (!S.project.scales[S.page]) return 'No scale is set for this page yet. Set it first, or the quantities stay blank.';
+    if (c.type === 'count') return `Click each ${c.name.toLowerCase().replace(/s$/, '')} to count it.`;
+    if (c.type === 'length') return 'Click along the run. Enter or a double-click finishes, Esc cancels, Backspace removes the last point.';
+    return S.rect ? 'Click two opposite corners.' : 'Click each corner. Enter, a double-click or the first point closes the shape.';
+  }
+  function updateCursorClass() {
+    const v = els.viewport;
+    v.classList.toggle('pan', S.tool === 'pan' || S.spaceDown);
+    v.classList.toggle('draw', S.tool === 'draw');
+    v.classList.toggle('calib', S.tool === 'calibrate');
+  }
+
+  function finishDraft() {
+    const d = S.draft; if (!d) return;
+    const need = d.kind === 'area' ? 3 : 2;
+    if (d.pts.length < need) { setStatus(d.kind === 'area' ? 'An area needs at least three points.' : 'A length needs at least two points.'); return; }
+    addItem({ cond: d.cond, page: S.page, pts: d.pts, deduct: d.deduct });
+    S.draft = null; drawOverlay();
+  }
+  function addItem(it) {
+    commit();
+    const item = { id: uid(), cond: it.cond, page: it.page, pts: it.pts.map((p) => [p[0], p[1]]), deduct: !!it.deduct };
+    S.project.items.push(item);
+    changed();
+    return item;
+  }
+
+  function hitTest(p) {
+    const r = 9 / S.zoom;
+    let best = null, bd = Infinity;
+    for (const it of pageItems()) {
+      const c = condById(it.cond); if (!c) continue;
+      let d;
+      if (c.type === 'count') d = G.dist(p, it.pts[0]);
+      else if (c.type === 'length') d = G.distanceToPath(p, it.pts, false);
+      else d = G.pointInPolygon(p, it.pts) ? Math.min(G.distanceToPath(p, it.pts, true), r * 0.9) : G.distanceToPath(p, it.pts, true);
+      if (d <= r && d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+
+  function onPointerDown(e) {
+    if (!S.pdf) return;
+    const mid = e.button === 1;
+    if (mid || S.tool === 'pan' || S.spaceDown) { startPan(e); return; }
+    if (e.button !== 0) return;
+    const inStage = els.stage.contains(e.target);
+    if (!inStage) return;
+    if (S.tool === 'calibrate') {
+      const p = resolvePoint(e, S.calib && S.calib.pts[0]);
+      S.calib = S.calib || { pts: [], cursor: null };
+      S.calib.pts.push(p);
+      if (S.calib.pts.length === 2) openCalibrate();
+      drawOverlay();
+      return;
+    }
+    if (S.tool === 'draw') {
+      const c = condById(S.cond); if (!c) return;
+      if (!S.project.scales[S.page]) { setStatus('Set the scale for this page first. Pick one from the list or calibrate on a known distance.'); flashScale(); return; }
+      if (c.type === 'count') { addItem({ cond: c.id, page: S.page, pts: [toPage(e)], deduct: false }); return; }
+      const d = S.draft || (S.draft = { cond: c.id, kind: c.type, pts: [], cursor: null, deduct: c.type === 'area' && S.deduct, rect: c.type === 'area' && S.rect });
+      const last = d.pts[d.pts.length - 1];
+      const p = resolvePoint(e, d.rect ? null : last);
+      if (d.rect) {
+        if (!d.pts.length) { d.pts = [p]; d.cursor = p; }
+        else { d.pts = G.rectFromCorners(d.pts[0], p); finishDraft(); }
+        drawOverlay(); return;
+      }
+      if (d.kind === 'area' && d.pts.length >= 3 && G.dist(p, d.pts[0]) <= 10 / S.zoom) { finishDraft(); return; }
+      if (last && G.dist(p, last) < 0.5 / S.zoom) return;
+      d.pts.push(p); (d.adds = d.adds || []).push(performance.now()); drawOverlay();
+      return;
+    }
+    // select
+    const hit = hitTest(toPage(e));
+    S.selected = hit ? hit.id : null;
+    drawOverlay(); renderResults();
+    if (hit) { const c = condById(hit.cond); setStatus(`${c.name}: ${Q.formatQty(Q.itemQty(S.project, hit, c), units()[c.type])}${hit.deduct ? ' (deduction)' : ''}. Press Delete to remove it.`); }
+  }
+
+  function onPointerMove(e) {
+    if (S.panning) return;
+    if (!S.pdf || !els.stage.contains(e.target)) { S.hover = null; return; }
+    const from = S.draft && !S.draft.rect ? S.draft.pts[S.draft.pts.length - 1] : S.calib ? S.calib.pts[0] : null;
+    const p = S.tool === 'draw' || S.tool === 'calibrate' ? resolvePoint(e, from) : toPage(e);
+    S.cursor = p;
+    S.hover = { pt: p, snapped: S.snap && (S.tool === 'draw' || S.tool === 'calibrate') && snapCandidates().some((c) => G.dist(c, p) < 1e-6) };
+    if (S.draft) S.draft.cursor = p;
+    if (S.calib) S.calib.cursor = p;
+    liveReadout();
+    if (S.tool === 'draw' || S.tool === 'calibrate') drawOverlay();
+  }
+  function liveReadout() {
+    const d = S.draft, k = Q.unitsPerPoint(S.project, S.page);
+    if (!S.cursor) return;
+    if (!d || k == null) { if (S.calib && S.calib.pts.length === 1 && S.cursor) setStatus(`Distance ${(G.dist(S.calib.pts[0], S.cursor)).toFixed(1)} pt on the sheet. Click the second point.`); return; }
+    const pts = d.pts.concat([d.cursor || S.cursor]), u = units();
+    if (d.kind === 'length') setStatus(`Length so far ${Q.formatQty(G.polylineLength(pts) * k, u.length)}. Enter finishes.`);
+    else if (d.rect && d.pts.length === 1) { const r = G.rectFromCorners(d.pts[0], d.cursor || S.cursor); setStatus(`${Q.formatQty(G.polylineLength([r[0], r[1]]) * k, u.length)} × ${Q.formatQty(G.polylineLength([r[1], r[2]]) * k, u.length)} = ${Q.formatQty(G.polygonArea(r) * k * k, u.area)}`); }
+    else setStatus(`Area so far ${Q.formatQty(G.polygonArea(pts) * k * k, u.area)}${d.deduct ? ' (deduction)' : ''}. Enter finishes.`);
+  }
+
+  function startPan(e) {
+    e.preventDefault();
+    const v = els.viewport; S.panning = { x: e.clientX, y: e.clientY, l: v.scrollLeft, t: v.scrollTop };
+    v.classList.add('panning'); v.setPointerCapture(e.pointerId);
+  }
+  function onPanMove(e) {
+    if (!S.panning) return;
+    els.viewport.scrollLeft = S.panning.l - (e.clientX - S.panning.x);
+    els.viewport.scrollTop = S.panning.t - (e.clientY - S.panning.y);
+  }
+  function endPan(e) { if (!S.panning) return; S.panning = null; els.viewport.classList.remove('panning'); try { els.viewport.releasePointerCapture(e.pointerId); } catch (x) { /* ignore */ } }
+
+  function onDblClick(e) {
+    if (S.tool !== 'draw' || !S.draft || S.draft.rect) return;
+    // a double-click is two clicks: when both added a point (the mouse moved a hair between them), drop the second
+    const a = S.draft.adds || [], p = S.draft.pts, n = p.length;
+    if (n > 2 && a.length > 1 && a[a.length - 1] - a[a.length - 2] < 500 && G.dist(p[n - 1], p[n - 2]) * S.zoom <= 6) p.pop();
+    finishDraft();
+  }
+
+  // zoom
+  function setZoom(z, anchor) {
+    z = clamp(z, 0.1, 8);
+    const v = els.viewport, r = v.getBoundingClientRect();
+    const ax = (anchor ? anchor.clientX : r.left + r.width / 2) - r.left, ay = (anchor ? anchor.clientY : r.top + r.height / 2) - r.top;
+    const px = (v.scrollLeft + ax - els.stage.offsetLeft) / S.zoom, py = (v.scrollTop + ay - els.stage.offsetTop) / S.zoom;
+    S.zoom = z; layoutStage();
+    v.scrollLeft = px * z + els.stage.offsetLeft - ax; v.scrollTop = py * z + els.stage.offsetTop - ay;
+    drawOverlay(); scheduleRender();
+  }
+  const fit = () => { setZoom((els.viewport.clientWidth - 34) / S.pageSize.w); els.viewport.scrollLeft = 0; };
+
+  function onWheel(e) {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    setZoom(S.zoom * Math.exp(-e.deltaY * 0.01), e);
+  }
+
+  function onKey(e) {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.closest('dialog'))) return;
+    if (!S.pdf) return;
+    const mod = e.metaKey || e.ctrlKey, key = e.key;
+    if (t && t.tagName === 'BUTTON' && (key === ' ' || key === 'Enter')) return;
+    if (mod && key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (mod && key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (mod) return;
+    if (key === ' ') { if (!S.spaceDown) { S.spaceDown = true; updateCursorClass(); } e.preventDefault(); return; }
+    switch (key) {
+      case 'Escape': if (S.draft || S.calib) { S.draft = null; S.calib = null; drawOverlay(); } else { S.selected = null; setTool('select'); S.cond = null; renderConditions(); } break;
+      case 'Enter': finishDraft(); break;
+      case 'Backspace': case 'Delete':
+        if (S.draft && S.draft.pts.length) { S.draft.pts.pop(); if (!S.draft.pts.length) S.draft = null; drawOverlay(); }
+        else if (S.selected) deleteSelected();
+        e.preventDefault(); break;
+      case 'v': case 'V': setTool('select'); break;
+      case 'h': case 'H': setTool('pan'); break;
+      case 'r': case 'R': toggle('rect'); break;
+      case 'd': case 'D': toggle('deduct'); break;
+      case 's': case 'S': toggle('snap'); break;
+      case 'l': case 'L': toggle('labels'); break;
+      case '+': case '=': setZoom(S.zoom * 1.25); break;
+      case '-': case '_': setZoom(S.zoom / 1.25); break;
+      case '0': fit(); break;
+      case 'PageDown': if (S.page < S.numPages) goto(S.page + 1); e.preventDefault(); break;
+      case 'PageUp': if (S.page > 1) goto(S.page - 1); e.preventDefault(); break;
+      default: break;
+    }
+  }
+  function onKeyUp(e) { if (e.key === ' ') { S.spaceDown = false; updateCursorClass(); } }
+  function toggle(name) {
+    if ((name === 'rect' || name === 'deduct')) { const c = condById(S.cond); if (!c || c.type !== 'area') { setStatus('Rectangle and Deduct apply to area conditions. Pick one first.'); return; } }
+    S[name] = !S[name];
+    if (name === 'rect' || name === 'deduct') S.draft = null;
+    refreshToolbar(); drawOverlay();
+    if (name === 'rect' || name === 'deduct') { const c = condById(S.cond); if (c) setStatus(S.deduct ? 'Deduction mode: the next area is subtracted (an opening, a stair, a void).' : hintFor(c)); }
+  }
+  function deleteSelected() {
+    if (!S.selected) return;
+    commit(); S.project.items = S.project.items.filter((i) => i.id !== S.selected); S.selected = null; changed(); setStatus('Measurement removed. Undo brings it back.');
+  }
+
+  // ── panels ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  function setStatus(m) { els.msg.textContent = m || ''; }
+  function setRight() {
+    const s = S.project.scales[S.page];
+    els.right.textContent = (s ? 'Scale ' + SC.describe(s) : 'No scale') + ' · saved in this browser';
+  }
+  function flashScale() { const c = $('#scale-card'); c.animate([{ boxShadow: '0 0 0 0 rgba(255,159,10,.0)' }, { boxShadow: '0 0 0 4px rgba(255,159,10,.7)' }, { boxShadow: '0 0 0 0 rgba(255,159,10,0)' }], { duration: 900 }); }
+
+  function refreshToolbar() {
+    const set = (id, on) => { $(id).setAttribute('aria-pressed', on ? 'true' : 'false'); };
+    set('#t-select', S.tool === 'select'); set('#t-pan', S.tool === 'pan');
+    set('#t-rect', S.rect); set('#t-deduct', S.deduct); set('#t-snap', S.snap); set('#t-labels', S.labels);
+    const area = (condById(S.cond) || {}).type === 'area';
+    $('#t-rect').disabled = !area; $('#t-deduct').disabled = !area;
+    $('#t-undo').disabled = !S.undo.length; $('#t-redo').disabled = !S.redo.length;
+    $('#p-val').textContent = `${S.page} / ${S.numPages}`;
+    $('#p-prev').disabled = S.page <= 1; $('#p-next').disabled = S.page >= S.numPages;
+    $('#scope-page').setAttribute('aria-pressed', S.scope === 'page'); $('#scope-all').setAttribute('aria-pressed', S.scope === 'all');
+    els.zval.textContent = Math.round(S.zoom * 100) + '%';
+  }
+
+  function renderScaleCard() {
+    $('#scale-page').textContent = S.numPages > 1 ? `· page ${S.page} of ${S.numPages}` : '';
+    const sel = els.preset, cur = S.project.scales[S.page];
+    sel.replaceChildren(h('option', { value: '' }, cur ? 'Change scale…' : 'Choose a scale…'));
+    const order = S.project.units === 'metric' ? [2, 0, 1] : [0, 1, 2];
+    for (const gi of order) {
+      const grp = SC.PRESETS[gi];
+      sel.append(h('optgroup', { label: grp.group }, grp.items.map((it, i) => h('option', { value: `${gi}:${i}` }, it.label))));
+    }
+    const box = $('#scale-note'); box.replaceChildren();
+    const det = S.detected[S.page];
+    const chips = $('#scale-detected'); chips.replaceChildren();
+    if (det && det.scales.length) {
+      chips.append(h('span', { class: 'note', style: 'width:100%;margin:2px 0' }, 'Stated on this sheet:'));
+      for (const s of det.scales.slice(0, 5)) chips.append(h('button', { class: 'chip', type: 'button', title: 'Use this scale', onclick: () => setScale(S.page, { mPerPt: s.mPerPt, label: s.label, source: 'detected' }, els.scaleAll.checked) }, s.label));
+    }
+    const sheet = `${(S.pageSize.w / 72).toFixed(1)} × ${(S.pageSize.h / 72).toFixed(1)} in sheet`;
+    if (cur) {
+      box.append(h('div', { class: 'scale-now' }, h('span', null, cur.label || SC.describe(cur)), h('span', { class: 'badge' }, cur.source || 'set')));
+      box.append(h('p', { class: 'note' }, `${sheet}. Verify with a known dimension before you trust the quantities.`));
+    } else {
+      box.append(h('div', { class: 'warn-box' }, 'No scale yet. Quantities stay blank until you set one.'));
+      box.append(h('p', { class: 'note' }, sheet + '.'));
+    }
+    if (det && det.notToScale) box.append(h('div', { class: 'warn-box' }, 'This sheet says "not to scale" somewhere. Calibrate on a known dimension.'));
+  }
+
+  function renderConditions() {
+    const ul = els.conds; ul.replaceChildren();
+    for (const c of S.project.conditions) {
+      const li = h('li', { class: 'cond-wrap' },
+        h('button', { class: 'cond', type: 'button', 'aria-pressed': S.cond === c.id ? 'true' : 'false', onclick: () => armCondition(c.id) },
+          h('span', { class: 'sw', style: `background:${c.color}` }), h('span', { class: 'nm' }, c.name), h('span', { class: 'ty' }, c.type === 'length' ? units().length : c.type === 'area' ? units().area : 'EA')),
+        h('button', { class: 'ed', type: 'button', 'aria-label': 'Edit ' + c.name, title: 'Edit', onclick: (ev) => { ev.stopPropagation(); editCondition(c.id); } }, '✎'));
+      ul.append(li);
+    }
+  }
+
+  const money = (n) => (n || n === 0 ? '$' + Math.round(n).toLocaleString('en-US') : '');
+  function renderResults() {
+    const box = els.results; box.replaceChildren();
+    const rows = Q.summarize(S.project, S.scope === 'page' ? S.page : null);
+    const wrap = h('div', { class: 'res' });
+    let unscaled = 0;
+    for (const r of rows) {
+      const c = r.cond; unscaled += r.unscaled;
+      const sub = [];
+      if (!r.items) { /* nothing measured yet: no working to show */ } else {
+      if (c.type === 'area' && r.deduct > 0) sub.push(h('span', null, `${Q.formatQty(r.gross, r.unit)} − ${Q.formatQty(r.deduct, r.unit)} deducted`));
+      if (r.derived) sub.push(h('span', null, `${r.derived.note} = `, h('b', null, Q.formatQty(r.derived.qty, r.derived.unit))));
+      if (Number(c.waste) > 0 && r.net > 0) sub.push(h('span', null, `+${c.waste}% waste = `, h('b', null, Q.formatQty(r.billable.qty, r.billable.unit))));
+      if (c.cost && r.net > 0) sub.push(h('span', null, `${money(c.cost)} per ${r.billable.unit} = `, h('b', null, money(r.cost))));
+      }
+      const row = h('div', { class: 'res-row' + (r.items ? '' : ' none') },
+        h('div', { class: 'nm' }, h('span', { class: 'sw', style: `background:${c.color}` }), h('span', null, c.name)),
+        h('div', { class: 'qty' }, r.items || c.type === 'count' ? Q.formatQty(r.net, r.unit) : '—'),
+        sub.length ? h('div', { class: 'sub' }, sub.flatMap((s, i) => (i ? [' · ', s] : [s]))) : null);
+      wrap.append(row);
+    }
+    const tc = Q.totalCost(rows);
+    if (tc > 0) wrap.append(h('div', { class: 'res-total' }, h('span', null, 'Total cost'), h('span', null, money(tc))));
+    box.append(wrap);
+    if (unscaled) box.append(h('p', { class: 'res-warn' }, `${unscaled} measurement${unscaled === 1 ? ' is' : 's are'} on a page with no scale and not counted.`));
+  }
+
+  function refreshAll() { refreshToolbar(); renderScaleCard(); renderConditions(); renderResults(); setRight(); drawOverlay(); }
+
+  // ── condition editor ────────────────────────────────────────────────────────────────────────────────────────────────
+  let editing = null, pickedColor = PALETTE[0];
+  function editCondition(id) {
+    const c = id ? condById(id) : { id: null, name: '', type: 'length', color: PALETTE[S.project.conditions.length % PALETTE.length], height: null, depth: null, waste: 0, cost: 0 };
+    editing = c.id; pickedColor = c.color;
+    const f = $('#form-cond'), u = units(), metric = S.project.units === 'metric';
+    $('#cond-title').textContent = id ? 'Edit condition' : 'New condition';
+    $('#c-name').value = c.name; $('#c-height').value = c.height ?? ''; $('#c-depth').value = c.depth ?? ''; $('#c-waste').value = c.waste || 0; $('#c-cost').value = c.cost || '';
+    f.querySelectorAll('input[name=c-type]').forEach((r) => { r.checked = r.value === c.type; });
+    $('#c-height-u').textContent = metric ? 'm' : 'ft'; $('#c-depth-u').textContent = metric ? 'mm' : 'in';
+    $('#c-delete').hidden = !id;
+    $('#c-colors').replaceChildren(...PALETTE.map((col) => h('button', { type: 'button', style: `background:${col}`, 'aria-label': col, 'aria-pressed': col === pickedColor ? 'true' : 'false', onclick: (ev) => { pickedColor = col; $('#c-colors').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === ev.currentTarget ? 'true' : 'false')); } })));
+    syncCondForm();
+    $('#dlg-cond').showModal();
+    $('#c-name').focus();
+    void u;
+  }
+  function syncCondForm() {
+    const type = ($('#form-cond input[name=c-type]:checked') || {}).value || 'length';
+    $('#c-height-l').hidden = type !== 'length'; $('#c-depth-l').hidden = type !== 'area';
+    const u = units(), metric = S.project.units === 'metric';
+    $('#c-cost-u').textContent = type === 'count' ? 'per each' : type === 'length' ? `per ${u.area} of wall (or per ${u.length} with no height)` : `per ${u.area} (or per ${u.volume} with a depth)`;
+    $('#c-help').textContent = type === 'length' ? `Add a height to also get wall area (${u.area}). Waste and cost apply to that area, or to the length when there is no height.`
+      : type === 'area' ? `Add a depth (${metric ? 'mm' : 'inches'}) to also get volume (${u.volume}): slabs, fill, topping. Deductions (openings, voids) are subtracted from the area.`
+      : 'Each click is one. Waste and cost apply to the count.';
+  }
+  function saveCondition(ev) {
+    ev.preventDefault();
+    const type = $('#form-cond input[name=c-type]:checked').value;
+    const num = (id) => { const v = parseFloat($(id).value); return Number.isFinite(v) && v >= 0 ? v : null; };
+    const next = { id: editing || uid(), name: $('#c-name').value.trim() || 'Untitled', type, color: pickedColor, height: type === 'length' ? num('#c-height') : null, depth: type === 'area' ? num('#c-depth') : null, waste: num('#c-waste') || 0, cost: num('#c-cost') || 0 };
+    commit();
+    const i = S.project.conditions.findIndex((c) => c.id === next.id);
+    if (i >= 0) {
+      if (S.project.conditions[i].type !== type) S.project.items = S.project.items.filter((it) => it.cond !== next.id); // a different kind of measurement cannot reuse the old shapes
+      S.project.conditions[i] = next;
+    } else S.project.conditions.push(next);
+    $('#dlg-cond').close(); changed();
+    if (!editing) armCondition(next.id);
+  }
+  function deleteCondition() {
+    const c = condById(editing); if (!c) return;
+    const n = S.project.items.filter((i) => i.cond === c.id).length;
+    if (n && !confirm(`Delete "${c.name}" and its ${n} measurement${n === 1 ? '' : 's'}? Undo brings them back.`)) return;
+    commit();
+    S.project.conditions = S.project.conditions.filter((x) => x.id !== c.id); S.project.items = S.project.items.filter((i) => i.cond !== c.id);
+    if (S.cond === c.id) { S.cond = null; setTool('select'); }
+    $('#dlg-cond').close(); changed();
+  }
+
+  // ── calibrate ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  function openCalibrate() {
+    const input = $('#k-dist'); input.value = ''; $('#k-preview').textContent = 'Type the distance. Feet and inches (12\'-6"), decimals, or metric (3.2m, 450mm).';
+    $('#dlg-calib').showModal(); input.focus();
+  }
+  function calibPreview() {
+    const m = SC.parseLength($('#k-dist').value, S.project.units === 'metric' ? 'm' : 'ft');
+    const pts = S.calib && S.calib.pts.length === 2 ? G.dist(S.calib.pts[0], S.calib.pts[1]) : 0;
+    if (!Number.isFinite(m) || m <= 0) { $('#k-preview').textContent = $('#k-dist').value ? 'Not a distance I can read. Try 12\'-6", 12.5 or 3.2m.' : $('#k-preview').textContent; return; }
+    const mpp = SC.fromCalibration(pts, m);
+    const ftPerIn = (mpp * 72) / SC.M_PER_FT;
+    $('#k-preview').textContent = `${(m / SC.M_PER_FT).toFixed(2)} ft (${m.toFixed(3)} m) over ${(pts / 72).toFixed(2)} in of sheet, about 1 in = ${ftPerIn.toFixed(2)} ft.`;
+  }
+  function applyCalibration(ev) {
+    ev.preventDefault();
+    const m = SC.parseLength($('#k-dist').value, S.project.units === 'metric' ? 'm' : 'ft');
+    const pts = S.calib && S.calib.pts.length === 2 ? G.dist(S.calib.pts[0], S.calib.pts[1]) : 0;
+    const mpp = SC.fromCalibration(pts, m);
+    if (!Number.isFinite(mpp)) { calibPreview(); return; }
+    const label = S.project.units === 'metric' ? `calibrated: ${(m).toFixed(3)} m` : `calibrated: ${(m / SC.M_PER_FT).toFixed(2)} ft`;
+    $('#dlg-calib').close();
+    S.calib = null;
+    setScale(S.page, { mPerPt: mpp, label, source: 'calibrated' }, els.scaleAll.checked);
+    setTool('select');
+    setStatus('Scale set from your measurement. Measure another known dimension to check it.');
+  }
+
+  // ── files ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  function download(name, blob) {
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  const baseName = () => (S.fp ? S.fp.name.replace(/\.pdf$/i, '') : 'takeoff');
+  function saveProject() {
+    if (!S.pdf) { setStatus('Open a PDF first.'); return; }
+    download(baseName() + '.takeoff.json', new Blob([JSON.stringify({ app: 'open-takeoff', version: 1, savedAt: new Date().toISOString(), fingerprint: S.fp, project: S.project }, null, 1)], { type: 'application/json' }));
+    setStatus('Saved. Keep the .takeoff.json next to the PDF; Load restores the measurements.');
+  }
+  async function loadProject(file) {
+    try {
+      const j = JSON.parse(await file.text());
+      const p = cleanProject(j.project || j);
+      if (!S.pdf) { setStatus('Open the PDF first, then load its measurements.'); return; }
+      const fp = j.fingerprint;
+      if (fp && (fp.size !== S.fp.size || fp.pages !== S.fp.pages) && !confirm(`These measurements were made on "${fp.name}" (${fp.pages} pages). Load them onto "${S.fp.name}" anyway?`)) return;
+      commit(); S.project = p; S.cond = null; S.selected = null; els.units.value = p.units; changed();
+      setStatus(`Loaded ${p.items.length} measurement${p.items.length === 1 ? '' : 's'} and ${p.conditions.length} conditions.`);
+    } catch (e) { setStatus(e.message || 'That file could not be loaded.'); }
+  }
+  function exportSummary() { download(baseName() + '-takeoff-summary.csv', new Blob(['﻿', Q.summaryCsv(S.project, S.scope === 'page' ? S.page : null)], { type: 'text/csv' })); }
+  function exportDetail() { download(baseName() + '-takeoff-detail.csv', new Blob(['﻿', Q.detailCsv(S.project)], { type: 'text/csv' })); }
+  async function copyTable() {
+    const rows = Q.summarize(S.project, S.scope === 'page' ? S.page : null);
+    const tsv = ['Condition\tNet\tUnit\tPriced qty\tPriced unit\tCost'].concat(rows.map((r) => [r.cond.name, +r.net.toFixed(2), r.unit, +r.billable.qty.toFixed(2), r.billable.unit, r.cond.cost ? +r.cost.toFixed(2) : ''].join('\t'))).join('\n');
+    try { await navigator.clipboard.writeText(tsv); setStatus('Copied. Paste into Excel or Sheets.'); } catch (e) { setStatus('The browser blocked copying. Use the CSV export.'); }
+  }
+  async function exportPng() {
+    if (!S.pdf) return;
+    await renderPage();
+    const w = els.canvas.width, hgt = els.canvas.height, zoom = w / S.pageSize.w;
+    const svg = sv('svg', { xmlns: SVGNS, width: w, height: hgt, viewBox: `0 0 ${S.pageSize.w} ${S.pageSize.h}` });
+    svg.append(build(zoom, { export: true }));
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const out = document.createElement('canvas'); out.width = w; out.height = hgt;
+    const ctx = out.getContext('2d'); ctx.drawImage(els.canvas, 0, 0); ctx.drawImage(img, 0, 0, w, hgt);
+    URL.revokeObjectURL(url);
+    out.toBlob((b) => download(`${baseName()}-page-${S.page}.png`, b), 'image/png');
+  }
+
+  async function loadSample() {
+    try {
+      const r = await fetch('samples/sample-plan.pdf');
+      if (!r.ok) throw new Error('missing');
+      await openPdf(await r.arrayBuffer(), 'sample-plan.pdf');
+    } catch (e) { setStatus('Could not load the sample. Serve this folder over http (see the README); browsers block it from file://.'); }
+  }
+
+  function changeUnits(u) {
+    if (u === S.project.units) return;
+    const metric = u === 'metric';
+    commit();
+    for (const c of S.project.conditions) {
+      if (c.height != null) c.height = +(metric ? c.height * 0.3048 : c.height / 0.3048).toFixed(3);
+      if (c.depth != null) c.depth = +(metric ? c.depth * 25.4 : c.depth / 25.4).toFixed(2);
+    }
+    S.project.units = u; changed();
+    setStatus(metric ? 'Metric: heights are now in metres and depths in millimetres (converted).' : 'Imperial: heights are now in feet and depths in inches (converted).');
+  }
+
+  // ── wiring ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  function init() {
+    Object.assign(els, {
+      app: $('#app'), empty: $('#empty'), viewport: $('#viewport'), stage: $('#stage'), canvas: $('#pdf'), overlay: $('#overlay'),
+      preset: $('#scale-preset'), scaleAll: $('#scale-all'), conds: $('#cond-list'), results: $('#results'), msg: $('#status-msg'), right: $('#status-right'), zval: $('#z-val'), units: $('#units'), drop: $('#drop'),
+    });
+    const filePdf = $('#file-pdf'), fileJson = $('#file-json');
+    const pick = () => filePdf.click();
+    $('#btn-open').onclick = pick; $('#empty-open').onclick = pick;
+    $('#btn-sample').onclick = loadSample; $('#empty-sample').onclick = loadSample;
+    $('#btn-save').onclick = saveProject; $('#btn-load').onclick = () => fileJson.click();
+    $('#btn-help').onclick = () => $('#dlg-help').showModal();
+    filePdf.onchange = async () => { const f = filePdf.files[0]; filePdf.value = ''; if (f) await openPdf(await f.arrayBuffer(), f.name); };
+    fileJson.onchange = async () => { const f = fileJson.files[0]; fileJson.value = ''; if (f) await loadProject(f); };
+    els.units.onchange = () => changeUnits(els.units.value);
+
+    // drop a PDF (or a saved project) anywhere
+    const over = (on) => els.drop.classList.toggle('over', on);
+    ['dragenter', 'dragover'].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); over(true); }));
+    ['dragleave', 'drop'].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); over(false); }));
+    window.addEventListener('drop', async (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return;
+      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') await openPdf(await f.arrayBuffer(), f.name);
+      else if (/\.json$/i.test(f.name)) await loadProject(f);
+    });
+
+    $('#t-select').onclick = () => setTool('select'); $('#t-pan').onclick = () => setTool('pan');
+    $('#t-rect').onclick = () => toggle('rect'); $('#t-deduct').onclick = () => toggle('deduct');
+    $('#t-snap').onclick = () => toggle('snap'); $('#t-labels').onclick = () => toggle('labels');
+    $('#t-undo').onclick = undo; $('#t-redo').onclick = redo;
+    $('#z-in').onclick = () => setZoom(S.zoom * 1.25); $('#z-out').onclick = () => setZoom(S.zoom / 1.25); $('#z-fit').onclick = fit;
+    $('#p-prev').onclick = () => goto(S.page - 1); $('#p-next').onclick = () => goto(S.page + 1);
+    $('#scope-page').onclick = () => { S.scope = 'page'; refreshToolbar(); renderResults(); }; $('#scope-all').onclick = () => { S.scope = 'all'; refreshToolbar(); renderResults(); };
+
+    els.preset.onchange = () => {
+      const v = els.preset.value; if (!v) return;
+      const [gi, i] = v.split(':').map(Number), it = SC.PRESETS[gi].items[i];
+      setScale(S.page, { mPerPt: it.mPerPt, label: it.label, source: 'preset' }, els.scaleAll.checked);
+    };
+    $('#btn-calibrate').onclick = () => { S.draft = null; S.calib = { pts: [], cursor: null }; setTool('calibrate'); S.calib = { pts: [], cursor: null }; setStatus('Click two points a known distance apart, such as the ends of a dimension string.'); };
+    $('#btn-add-cond').onclick = () => editCondition(null);
+    $('#btn-csv').onclick = exportSummary; $('#btn-csv-detail').onclick = exportDetail; $('#btn-copy').onclick = copyTable; $('#btn-png').onclick = exportPng;
+
+    $('#form-cond').addEventListener('submit', saveCondition);
+    $('#form-cond').querySelectorAll('input[name=c-type]').forEach((r) => r.addEventListener('change', syncCondForm));
+    $('#c-cancel').onclick = () => $('#dlg-cond').close(); $('#c-delete').onclick = deleteCondition;
+    $('#form-calib').addEventListener('submit', applyCalibration);
+    $('#k-dist').addEventListener('input', calibPreview);
+    $('#k-cancel').onclick = () => { $('#dlg-calib').close(); };
+    $('#dlg-calib').addEventListener('close', () => { if (S.calib && S.calib.pts.length === 2) { S.calib = null; drawOverlay(); } });
+
+    const v = els.viewport;
+    v.addEventListener('pointerdown', onPointerDown);
+    v.addEventListener('pointermove', (e) => { onPanMove(e); onPointerMove(e); });
+    v.addEventListener('pointerup', endPan); v.addEventListener('pointercancel', endPan);
+    v.addEventListener('pointerleave', () => { S.hover = null; drawOverlay(); });
+    v.addEventListener('dblclick', onDblClick);
+    v.addEventListener('wheel', onWheel, { passive: false });
+    v.addEventListener('contextmenu', (e) => { if (S.draft) { e.preventDefault(); finishDraft(); } });
+    window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('resize', () => { if (S.pdf) drawOverlay(); });
+    window.addEventListener('beforeunload', () => { clearTimeout(saveTimer); autosave(); });
+
+    // a test and scripting hook; it reads state and measures points, nothing more
+    window.__takeoff = { S, toScreen, toPage: (e) => toPage(e), summary: () => Q.summarize(S.project, S.scope === 'page' ? S.page : null), ready: () => !!S.pdf && els.canvas.dataset.ready === String(S.page) && !!S.detected[S.page] };
+    renderConditions(); refreshToolbar();
+  }
+  init();
+})();
