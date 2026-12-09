@@ -40,6 +40,7 @@ code, pre { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .brand { display: flex; align-items: center; gap: 9px; }
 .brand img { border-radius: 7px; box-shadow: var(--shadow-s); }
 .brand b { font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
+.brand .by { color: var(--muted); font-size: 12px; text-decoration: none; white-space: nowrap; } .brand .by:hover { color: var(--accent); text-decoration: underline; }
 .brand .tag { color: var(--muted); font-size: 12.5px; padding-left: 10px; border-left: 1px solid var(--hair2); }
 .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .sep { width: 1px; height: 18px; background: var(--hair2); margin: 0 3px; }
