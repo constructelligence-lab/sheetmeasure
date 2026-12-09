@@ -4,10 +4,26 @@
   "description": "Free, open-source construction takeoff in the browser: measure lengths, areas and counts on PDF plans. No upload, no server, no account.",
   "license": "MIT",
   "homepage": "https://github.com/constructelligence-lab/open-takeoff",
-  "repository": { "type": "git", "url": "git+https://github.com/constructelligence-lab/open-takeoff.git" },
-  "keywords": ["construction", "takeoff", "quantity-takeoff", "estimating", "pdf", "pdfjs", "aec", "blueprint", "floor-plan", "measurement"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/constructelligence-lab/open-takeoff.git"
+  },
+  "keywords": [
+    "construction",
+    "takeoff",
+    "quantity-takeoff",
+    "estimating",
+    "pdf",
+    "pdfjs",
+    "aec",
+    "blueprint",
+    "floor-plan",
+    "measurement"
+  ],
   "private": false,
-  "bin": { "open-takeoff-mcp": "mcp/server.js" },
+  "bin": {
+    "open-takeoff-mcp": "mcp/server.js"
+  },
   "scripts": {
     "start": "node scripts/serve.js",
     "test": "node --test tests/core.test.mjs tests/mcp.test.mjs",
@@ -15,6 +31,24 @@
     "test:e2e": "node --test --test-timeout=120000 tests/e2e.test.mjs",
     "sample": "node scripts/make-sample.js"
   },
-  "devDependencies": { "playwright-core": "^1.50.0" },
-  "engines": { "node": ">=20" }
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "mcpName": "io.github.constructelligence-lab/open-takeoff",
+  "files": [
+    "mcp/server.js",
+    "src/geometry.js",
+    "src/scale.js",
+    "src/quantities.js",
+    "src/project.js",
+    "docs/AI.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }
