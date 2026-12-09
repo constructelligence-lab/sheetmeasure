@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.constructelligence-lab/open-takeoff",
+  "title": "Open Takeoff",
+  "description": "Read, audit and edit construction takeoffs saved from Open Takeoff, with their working shown.",
+  "repository": {
+    "url": "https://github.com/constructelligence-lab/open-takeoff",
+    "source": "github"
+  },
+  "websiteUrl": "https://constructelligence.co/guides/free-pdf-takeoff-tool/",
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "open-takeoff",
+      "version": "0.1.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "TAKEOFF_DIR",
+          "description": "Folder holding the .takeoff.json files the server may read and write. Defaults to the current directory.",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

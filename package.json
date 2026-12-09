@@ -1,6 +1,6 @@
 {
   "name": "open-takeoff",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Free, open-source construction takeoff in the browser: measure lengths, areas and counts on PDF plans. No upload, no server, no account.",
   "license": "MIT",
   "homepage": "https://github.com/constructelligence-lab/open-takeoff",
