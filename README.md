@@ -45,7 +45,7 @@ Open Takeoff does the measuring; an assistant is useful around it: checking a ta
 **2. An MCP server** (`mcp/server.js`, no dependencies, no network) so Claude Code, Claude Desktop, Cursor and other [MCP](https://modelcontextprotocol.io) clients can work on your saved `.takeoff.json` files:
 
 ```bash
-claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- node /path/to/open-takeoff/mcp/server.js
+claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y github:constructelligence-lab/open-takeoff
 ```
 
 Then ask: *"Audit my takeoff and tell me what to double-check before I price it,"* or *"add conditions for footings, slab and rebar to bid.takeoff.json."*

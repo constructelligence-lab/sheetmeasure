@@ -36,13 +36,15 @@ The text states what was measured and what is an input of yours (heights, depths
 
 ### Set it up
 
-Save a takeoff from the app (**Save** writes `<name>.takeoff.json`), then point your client at the server. Replace `/path/to/open-takeoff` with where you cloned the repo, and `TAKEOFF_DIR` with the folder that holds your takeoff files.
+Save a takeoff from the app (**Save** writes `<name>.takeoff.json`), then point your client at the server. Set `TAKEOFF_DIR` to the folder that holds your takeoff files.
 
 **Claude Code**
 
 ```bash
-claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- node /path/to/open-takeoff/mcp/server.js
+claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y github:constructelligence-lab/open-takeoff
 ```
+
+That runs the server straight from GitHub with `npx`, so there is nothing to clone or install. If you would rather run a local copy, clone the repository and use `node /path/to/open-takeoff/mcp/server.js` in its place.
 
 Or commit a project-level `.mcp.json`:
 
@@ -50,8 +52,8 @@ Or commit a project-level `.mcp.json`:
 {
   "mcpServers": {
     "open-takeoff": {
-      "command": "node",
-      "args": ["/path/to/open-takeoff/mcp/server.js"],
+      "command": "npx",
+      "args": ["-y", "github:constructelligence-lab/open-takeoff"],
       "env": { "TAKEOFF_DIR": "/path/to/your/takeoffs" }
     }
   }
