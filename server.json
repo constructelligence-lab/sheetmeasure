@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.constructelligence-lab/open-takeoff",
-  "title": "Open Takeoff",
-  "description": "Read, audit and edit construction takeoffs saved from Open Takeoff, with their working shown.",
+  "name": "io.github.constructelligence-lab/sheetmeasure",
+  "title": "Sheetmeasure",
+  "description": "Read, audit and edit takeoffs saved from Sheetmeasure, with quantities and their working.",
   "repository": {
-    "url": "https://github.com/constructelligence-lab/open-takeoff",
+    "url": "https://github.com/constructelligence-lab/sheetmeasure",
     "source": "github"
   },
   "websiteUrl": "https://constructelligence.co/guides/free-pdf-takeoff-tool/",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "npm",
-      "identifier": "open-takeoff",
-      "version": "0.1.1",
+      "identifier": "sheetmeasure",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       },

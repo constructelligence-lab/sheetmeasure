@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please do not open a public issue for a security problem. Use a
-[private security advisory](https://github.com/constructelligence-lab/open-takeoff/security/advisories/new)
+[private security advisory](https://github.com/constructelligence-lab/sheetmeasure/security/advisories/new)
 and include what you found, how to reproduce it and what you think the impact is.
 
 We aim to acknowledge reports within a week. This is a small open source project: there is no bug bounty and

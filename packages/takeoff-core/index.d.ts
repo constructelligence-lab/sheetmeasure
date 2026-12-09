@@ -13,6 +13,8 @@ export namespace geometry {
   function pointToSegment(p: Point, a: Point, b: Point): number;
   function pointInPolygon(p: Point, pts: Point[]): boolean;
   function distanceToPath(p: Point, pts: Point[], closed?: boolean): number;
+  /** The edge nearest to `p`; `index` is where a new point would be inserted. */
+  function nearestEdge(p: Point, pts: Point[], closed?: boolean): { index: number; dist: number };
   function snapPoint(p: Point, candidates: Point[], radius: number): { pt: Point; snapped: boolean };
   /** Constrain `p` to the nearest multiple of `stepDeg` (default 45) from `from`, keeping its length. */
   function constrain(p: Point, from: Point, stepDeg?: number): Point;
@@ -61,6 +63,8 @@ export namespace project {
     waste: number;
     /** Cost per priced unit. */
     cost: number;
+    /** Area only: roof or ramp slope in degrees. Plan area is multiplied by 1 / cos(slope). */
+    slope?: number;
   }
   interface Item {
     id: string;
@@ -77,7 +81,7 @@ export namespace project {
     scales: Record<number, scale.Scale>;
     items: Item[];
   }
-  interface Envelope { app: 'open-takeoff'; version: number; savedAt: string; fingerprint: unknown; project: Project }
+  interface Envelope { app: 'sheetmeasure'; version: number; savedAt: string; fingerprint: unknown; project: Project }
 
   const PALETTE: string[];
   function uid(): string;
@@ -102,6 +106,8 @@ export namespace quantities {
     net: number;
     /** Measurements on a page that has no scale; they are not counted. */
     unscaled: number;
+    /** For a sloped area condition: the factor, the plan quantity and the working. `net` already includes it. */
+    slope: { factor: number; planNet: number; note: string } | null;
     /** Wall area (length with a height) or volume (area with a depth), with its working. */
     derived: { qty: number; unit: string; note: string } | null;
     /** The priced quantity: derived or net, plus waste. */
@@ -119,6 +125,12 @@ export namespace quantities {
   function summarize(project: project.Project, page?: number | null): Row[];
   function totalCost(rows: Row[]): number;
   function summaryCsv(project: project.Project, page?: number | null): string;
+  /** The same tables as rows (header first), for spreadsheets. */
+  function summaryRows(project: project.Project, page?: number | null): (string | number)[][];
+  function detailRows(project: project.Project): (string | number)[][];
+  function slopeFactor(degrees: number): number;
+  function degFromPitch(riseIn12: number): number;
+  function pitchFromDeg(degrees: number): number;
   function detailCsv(project: project.Project): string;
   /** "1,235 SF"; "no scale" for null. */
   function formatQty(qty: number | null, unit: string): string;

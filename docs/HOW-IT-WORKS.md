@@ -1,4 +1,4 @@
-# How Open Takeoff measures
+# How Sheetmeasure measures
 
 ## Coordinates and scale
 
@@ -34,6 +34,7 @@ A metric ratio is accepted only after the word "scale" and only from the usual l
 | Area | shoelace area of the polygon (SF or m²) | depth | volume = net area × depth (CY or m³) |
 | Count | number of markers (EA) | | |
 
+- **Slope** (area conditions): surface area = plan area ÷ cos(slope). A 6 in 12 pitch is 26.565°, a factor of 1.118. It applies to the shapes and their deductions.
 - **Deductions** are area shapes drawn in Deduct mode. Net area = gross − deductions, never below zero.
 - **Waste** is a percentage added to the quantity that is priced (wall area, volume, or the plain quantity).
 - **Cost** = priced quantity × unit cost. It is only shown when you enter a unit cost.
@@ -51,7 +52,7 @@ Clicks land on screen pixels, so precision depends on zoom: at 55% zoom one pixe
 
 ```json
 {
-  "app": "open-takeoff",
+  "app": "sheetmeasure",
   "version": 1,
   "savedAt": "2026-12-08T10:00:00.000Z",
   "fingerprint": { "name": "plan.pdf", "size": 123456, "pages": 3 },
@@ -68,4 +69,4 @@ Clicks land on screen pixels, so precision depends on zoom: at 55% zoom one pixe
 
 ## What it does not do (yet)
 
-No automatic takeoff or symbol search: it measures what you click. (An assistant can check and edit saved takeoffs over MCP, see [AI.md](AI.md), but it does not find things on a drawing.) No curves or arcs (use short segments), no slope or pitch factors, no editing of a measurement's points after drawing (delete and redraw), no layers or revisions, and the interface is not tuned for touch screens. See the README's roadmap.
+No automatic takeoff or symbol search: it measures what you click. (An assistant can check and edit saved takeoffs over MCP, see [AI.md](AI.md), but it does not find things on a drawing.) No curves or arcs (use short segments), no layers or revisions, and the interface is not tuned for touch screens. See the README's roadmap.

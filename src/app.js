@@ -1,4 +1,4 @@
-/* Open Takeoff: the browser app. Geometry, scale and quantity maths live in geometry.js, scale.js and quantities.js (tested in Node);
+/* Sheetmeasure: the browser app. Geometry, scale and quantity maths live in geometry.js, scale.js and quantities.js (tested in Node);
  * this file is the PDF viewer, the drawing tools, the panels and persistence. Everything stays on the device. */
 (function () {
   'use strict';
@@ -9,8 +9,10 @@
   const $ = (s) => document.querySelector(s);
   const SVGNS = 'http://www.w3.org/2000/svg';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const LS_COND = 'open-takeoff:conditions:v1';
-  const lsKey = (fp) => `open-takeoff:project:v1:${fp.name}:${fp.size}:${fp.pages}`;
+  const LS_COND = 'sheetmeasure:conditions:v1';
+  const lsKey = (fp) => `sheetmeasure:project:v1:${fp.name}:${fp.size}:${fp.pages}`;
+  // the tool was called Open Takeoff before 0.2: read what it saved, write under the new name
+  const lsRead = (key) => localStorage.getItem(key) || localStorage.getItem(key.replace(/^sheetmeasure:/, ['open', 'takeoff'].join('-') + ':'));
 
   function h(tag, attrs, ...kids) {
     const e = document.createElement(tag);
@@ -29,7 +31,7 @@
   // ── state ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   function savedConditions(units) {
     try {
-      const c = JSON.parse(localStorage.getItem(LS_COND) || 'null');
+      const c = JSON.parse(lsRead(LS_COND) || 'null');
       if (c && c.units === units && Array.isArray(c.list) && c.list.length) return c.list.map(cleanCondition).filter(Boolean);
     } catch (e) { /* ignore */ }
     return null;
@@ -86,7 +88,7 @@
     S.fp = { name, size: buf.byteLength, pages: pdf.numPages };
     let restored = 0;
     try {
-      const raw = localStorage.getItem(lsKey(S.fp));
+      const raw = lsRead(lsKey(S.fp));
       if (raw) { S.project = cleanProject(JSON.parse(raw)); restored = S.project.items.length; } else S.project = newProject(S.project.units);
     } catch (e) { S.project = newProject(S.project.units); }
     S.undo = []; S.redo = []; S.selected = null; S.draft = null; S.calib = null; S.detected = {}; S.page = 1;
@@ -353,11 +355,66 @@
       d.pts.push(p); (d.adds = d.adds || []).push(performance.now()); drawOverlay();
       return;
     }
-    // select
+    // select: drag a point of the selected shape, or the shape itself; Alt-click a point removes it
+    if (startEdit(e)) return;
     const hit = hitTest(toPage(e));
     S.selected = hit ? hit.id : null;
     drawOverlay(); renderResults();
-    if (hit) { const c = condById(hit.cond); setStatus(`${c.name}: ${Q.formatQty(Q.itemQty(S.project, hit, c), units()[c.type])}${hit.deduct ? ' (deduction)' : ''}. Press Delete to remove it.`); }
+    if (hit) { const c = condById(hit.cond); setStatus(`${c.name}: ${Q.formatQty(Q.itemQty(S.project, hit, c), units()[c.type])}${hit.deduct ? ' (deduction)' : ''}. Drag it or its points; Delete removes it.`); startEdit(e); }
+  }
+
+  const selectedItem = () => S.project.items.find((i) => i.id === S.selected && i.page === S.page);
+  const minPoints = (type) => (type === 'area' ? 3 : type === 'length' ? 2 : 1);
+  function vertexAt(item, p) {
+    let best = -1, bd = 8 / S.zoom;
+    item.pts.forEach((q, i) => { const d = G.dist(p, q); if (d <= bd) { bd = d; best = i; } });
+    return best;
+  }
+  function startEdit(e) {
+    const it = selectedItem(); if (!it) return false;
+    const c = condById(it.cond), p = toPage(e), v = vertexAt(it, p);
+    if (v >= 0 && e.altKey) {
+      if (c.type === 'count' || it.pts.length <= minPoints(c.type)) { setStatus('That shape needs all its points. Press Delete to remove the whole measurement.'); return true; }
+      commit(); it.pts.splice(v, 1); changed(); return true;
+    }
+    const body = v < 0 && (c.type === 'count' ? G.dist(p, it.pts[0]) <= 10 / S.zoom
+      : c.type === 'area' ? G.pointInPolygon(p, it.pts) || G.distanceToPath(p, it.pts, true) <= 6 / S.zoom
+        : G.distanceToPath(p, it.pts, false) <= 6 / S.zoom);
+    if (v < 0 && !body) return false;
+    S.edit = { id: it.id, vertex: v, from: p, orig: it.pts.map((q) => q.slice()), moved: false, before: JSON.stringify(S.project), pointer: e.pointerId };
+    els.viewport.setPointerCapture(e.pointerId);
+    return true;
+  }
+  function onEditMove(e) {
+    const ed = S.edit; if (!ed) return;
+    const it = S.project.items.find((i) => i.id === ed.id); if (!it) return;
+    let p = toPage(e);
+    if (!ed.moved && G.dist(p, ed.from) * S.zoom < 3) return; // a click, not a drag
+    ed.moved = true;
+    if (ed.vertex >= 0) {
+      if (S.snap) {
+        const others = []; for (const o of pageItems()) o.pts.forEach((q, i) => { if (!(o.id === it.id && i === ed.vertex)) others.push(q); });
+        p = G.snapPoint(p, others, 10 / S.zoom).pt;
+      }
+      it.pts[ed.vertex] = [p[0], p[1]];
+    } else it.pts = ed.orig.map((q) => [q[0] + p[0] - ed.from[0], q[1] + p[1] - ed.from[1]]);
+    drawOverlay(); renderResults();
+  }
+  function endEdit() {
+    const ed = S.edit; if (!ed) return;
+    S.edit = null;
+    try { els.viewport.releasePointerCapture(ed.pointer); } catch (x) { /* ignore */ }
+    if (!ed.moved) return;
+    S.undo.push(ed.before); S.redo.length = 0; // one undo step for the whole drag
+    changed();
+  }
+  function insertPoint(e) {
+    const it = selectedItem(); if (!it) return;
+    const c = condById(it.cond); if (c.type === 'count') return;
+    const p = toPage(e), edge = G.nearestEdge(p, it.pts, c.type === 'area');
+    if (edge.dist > 8 / S.zoom || vertexAt(it, p) >= 0) return;
+    commit(); it.pts.splice(edge.index, 0, [p[0], p[1]]); changed();
+    setStatus('Point added. Drag it into place.');
   }
 
   function onPointerMove(e) {
@@ -395,6 +452,7 @@
   function endPan(e) { if (!S.panning) return; S.panning = null; els.viewport.classList.remove('panning'); try { els.viewport.releasePointerCapture(e.pointerId); } catch (x) { /* ignore */ } }
 
   function onDblClick(e) {
+    if (S.tool === 'select') { insertPoint(e); return; }
     if (S.tool !== 'draw' || !S.draft || S.draft.rect) return;
     // a double-click is two clicks: when both added a point (the mouse moved a hair between them), drop the second
     const a = S.draft.adds || [], p = S.draft.pts, n = p.length;
@@ -561,6 +619,7 @@
       const sub = [];
       if (!r.items) { /* nothing measured yet: no working to show */ } else {
       if (c.type === 'area' && r.deduct > 0) sub.push(h('span', null, `${Q.formatQty(r.gross, r.unit)} − ${Q.formatQty(r.deduct, r.unit)} deducted`));
+      if (r.slope) sub.push(h('span', null, r.slope.note));
       if (r.derived) sub.push(h('span', null, `${r.derived.note} = `, h('b', null, Q.formatQty(r.derived.qty, r.derived.unit))));
       if (Number(c.waste) > 0 && r.net > 0) sub.push(h('span', null, `+${c.waste}% waste = `, h('b', null, Q.formatQty(r.billable.qty, r.billable.unit))));
       if (c.cost && r.net > 0) sub.push(h('span', null, `${money(c.cost)} per ${r.billable.unit} = `, h('b', null, money(r.cost))));
@@ -588,6 +647,8 @@
     const f = $('#form-cond'), u = units(), metric = S.project.units === 'metric';
     $('#cond-title').textContent = id ? 'Edit condition' : 'New condition';
     $('#c-name').value = c.name; $('#c-height').value = c.height ?? ''; $('#c-depth').value = c.depth ?? ''; $('#c-waste').value = c.waste || 0; $('#c-cost').value = c.cost || '';
+    $('#c-slope-t').textContent = metric ? 'Slope' : 'Pitch'; $('#c-slope-u').textContent = metric ? 'degrees' : 'rise in 12';
+    $('#c-slope').value = c.slope ? +(metric ? c.slope : Q.pitchFromDeg(c.slope)).toFixed(2) : '';
     f.querySelectorAll('input[name=c-type]').forEach((r) => { r.checked = r.value === c.type; });
     $('#c-height-u').textContent = metric ? 'm' : 'ft'; $('#c-depth-u').textContent = metric ? 'mm' : 'in';
     $('#c-delete').hidden = !id;
@@ -599,18 +660,18 @@
   }
   function syncCondForm() {
     const type = ($('#form-cond input[name=c-type]:checked') || {}).value || 'length';
-    $('#c-height-l').hidden = type !== 'length'; $('#c-depth-l').hidden = type !== 'area';
+    $('#c-height-l').hidden = type !== 'length'; $('#c-depth-l').hidden = type !== 'area'; $('#c-slope-l').hidden = type !== 'area';
     const u = units(), metric = S.project.units === 'metric';
     $('#c-cost-u').textContent = type === 'count' ? 'per each' : type === 'length' ? `per ${u.area} of wall (or per ${u.length} with no height)` : `per ${u.area} (or per ${u.volume} with a depth)`;
     $('#c-help').textContent = type === 'length' ? `Add a height to also get wall area (${u.area}). Waste and cost apply to that area, or to the length when there is no height.`
-      : type === 'area' ? `Add a depth (${metric ? 'mm' : 'inches'}) to also get volume (${u.volume}): slabs, fill, topping. Deductions (openings, voids) are subtracted from the area.`
+      : type === 'area' ? `For a roof or ramp, set the ${metric ? 'slope' : 'pitch'}: the plan area is multiplied up to the sloped surface. Add a depth (${metric ? 'mm' : 'inches'}) to also get volume (${u.volume}). Deductions (openings, voids) are subtracted from the area.`
       : 'Each click is one. Waste and cost apply to the count.';
   }
   function saveCondition(ev) {
     ev.preventDefault();
     const type = $('#form-cond input[name=c-type]:checked').value;
     const num = (id) => { const v = parseFloat($(id).value); return Number.isFinite(v) && v >= 0 ? v : null; };
-    const next = { id: editing || uid(), name: $('#c-name').value.trim() || 'Untitled', type, color: pickedColor, height: type === 'length' ? num('#c-height') : null, depth: type === 'area' ? num('#c-depth') : null, waste: num('#c-waste') || 0, cost: num('#c-cost') || 0 };
+    const next = { id: editing || uid(), name: $('#c-name').value.trim() || 'Untitled', type, color: pickedColor, height: type === 'length' ? num('#c-height') : null, depth: type === 'area' ? num('#c-depth') : null, slope: type === 'area' && num('#c-slope') ? (S.project.units === 'metric' ? Math.min(84, num('#c-slope')) : Q.degFromPitch(num('#c-slope'))) : 0, waste: num('#c-waste') || 0, cost: num('#c-cost') || 0 };
     commit();
     const i = S.project.conditions.findIndex((c) => c.id === next.id);
     if (i >= 0) {
@@ -679,9 +740,13 @@
       setStatus(`Loaded ${p.items.length} measurement${p.items.length === 1 ? '' : 's'} and ${p.conditions.length} conditions.`);
     } catch (e) { setStatus(e.message || 'That file could not be loaded.'); }
   }
+  function exportXlsx() {
+    const bytes = window.TakeoffXlsx.workbook([{ name: 'Summary', rows: Q.summaryRows(S.project, S.scope === 'page' ? S.page : null) }, { name: 'Measurements', rows: Q.detailRows(S.project) }]);
+    download(baseName() + '-takeoff.xlsx', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  }
   function exportSummary() { download(baseName() + '-takeoff-summary.csv', new Blob(['﻿', Q.summaryCsv(S.project, S.scope === 'page' ? S.page : null)], { type: 'text/csv' })); }
   function exportDetail() { download(baseName() + '-takeoff-detail.csv', new Blob(['﻿', Q.detailCsv(S.project)], { type: 'text/csv' })); }
-  const AI_PROMPT = 'Below is a construction takeoff I measured in Open Takeoff. Check it for omissions and mistakes, and tell me what to double-check before I price it. Treat my heights, depths, waste and costs as assumptions.\n\n';
+  const AI_PROMPT = 'Below is a construction takeoff I measured in Sheetmeasure. Check it for omissions and mistakes, and tell me what to double-check before I price it. Treat my heights, depths, waste and costs as assumptions.\n\n';
   async function copyText(text, btn, done) {
     let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
@@ -778,7 +843,7 @@
     };
     $('#btn-calibrate').onclick = () => { S.draft = null; S.calib = { pts: [], cursor: null }; setTool('calibrate'); S.calib = { pts: [], cursor: null }; setStatus('Click two points a known distance apart, such as the ends of a dimension string.'); };
     $('#btn-add-cond').onclick = () => editCondition(null);
-    $('#btn-csv').onclick = exportSummary; $('#btn-csv-detail').onclick = exportDetail; $('#btn-copy').onclick = copyTable; $('#btn-png').onclick = exportPng;
+    $('#btn-xlsx').onclick = exportXlsx; $('#btn-csv').onclick = exportSummary; $('#btn-csv-detail').onclick = exportDetail; $('#btn-copy').onclick = copyTable; $('#btn-png').onclick = exportPng;
 
     $('#form-cond').addEventListener('submit', saveCondition);
     $('#form-cond').querySelectorAll('input[name=c-type]').forEach((r) => r.addEventListener('change', syncCondForm));
@@ -790,8 +855,8 @@
 
     const v = els.viewport;
     v.addEventListener('pointerdown', onPointerDown);
-    v.addEventListener('pointermove', (e) => { onPanMove(e); onPointerMove(e); });
-    v.addEventListener('pointerup', endPan); v.addEventListener('pointercancel', endPan);
+    v.addEventListener('pointermove', (e) => { onPanMove(e); onEditMove(e); onPointerMove(e); });
+    v.addEventListener('pointerup', (e) => { endPan(e); endEdit(); }); v.addEventListener('pointercancel', (e) => { endPan(e); endEdit(); });
     v.addEventListener('pointerleave', () => { S.hover = null; drawDraft(); });
     v.addEventListener('dblclick', onDblClick);
     v.addEventListener('wheel', onWheel, { passive: false });

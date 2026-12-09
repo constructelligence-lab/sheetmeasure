@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
-<title>Open Takeoff: measure PDF construction drawings in your browser</title>
+<title>Sheetmeasure: measure PDF construction drawings in your browser</title>
 <meta name="description" content="Free, open-source construction takeoff in the browser. Open a PDF plan, set the scale, measure lengths, areas and counts, and export the quantities. Nothing is uploaded.">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="src/styles.css">
@@ -32,7 +32,7 @@
 <header class="top">
   <div class="brand">
     <img src="assets/icon.svg" width="26" height="26" alt="">
-    <b>Open Takeoff</b>
+    <b>Sheetmeasure</b>
     <span class="tag">measure PDF plans in your browser</span>
   </div>
   <div class="top-actions">
@@ -113,6 +113,7 @@
       </h2>
       <div id="results"></div>
       <div class="row end">
+        <button id="btn-xlsx" class="btn small" type="button" title="Download an Excel workbook: summary and every measurement">Excel</button>
         <button id="btn-csv" class="btn small" type="button">Summary CSV</button>
         <button id="btn-csv-detail" class="btn small" type="button">Detail CSV</button>
         <button id="btn-copy" class="btn small" type="button" title="Copy as tab-separated text to paste into Excel">Copy</button>
@@ -152,6 +153,7 @@
     <div class="two">
       <label id="c-height-l">Height<input id="c-height" type="number" min="0" step="any" placeholder="optional"><small id="c-height-u"></small></label>
       <label id="c-depth-l">Depth<input id="c-depth" type="number" min="0" step="any" placeholder="optional"><small id="c-depth-u"></small></label>
+      <label id="c-slope-l"><span id="c-slope-t">Pitch</span><input id="c-slope" type="number" min="0" step="any" placeholder="flat"><small id="c-slope-u"></small></label>
       <label>Waste %<input id="c-waste" type="number" min="0" max="100" step="any" value="0"></label>
       <label>Unit cost<input id="c-cost" type="number" min="0" step="any" placeholder="optional"><small id="c-cost-u"></small></label>
     </div>
@@ -173,7 +175,7 @@
 <dialog id="dlg-ai">
   <form method="dialog">
     <h3>Use it with AI tools</h3>
-    <p class="note" style="margin-top:0">Open Takeoff does the measuring; an assistant can check the result, draft conditions or answer questions about it. Nothing is sent anywhere unless you paste or connect it yourself.</p>
+    <p class="note" style="margin-top:0">Sheetmeasure does the measuring; an assistant can check the result, draft conditions or answer questions about it. Nothing is sent anywhere unless you paste or connect it yourself.</p>
     <div class="ai-grid">
       <div class="ai-card">
         <h4>Paste into Claude, ChatGPT or any assistant</h4>
@@ -183,8 +185,8 @@
       <div class="ai-card">
         <h4>Connect Claude Code, Claude Desktop or Cursor (MCP)</h4>
         <p>The repo includes an MCP server with no dependencies. Save your takeoff, then let the assistant read, audit and edit the file.</p>
-        <pre id="ai-cmd">claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y open-takeoff</pre>
-        <div class="row"><button type="button" id="ai-copy-cmd" class="btn small"><svg class="ic"><use href="#i-copy"/></svg>Copy command</button><a href="https://github.com/constructelligence-lab/open-takeoff/blob/main/docs/AI.md" target="_blank" rel="noopener">Setup guide →</a></div>
+        <pre id="ai-cmd">claude mcp add sheetmeasure -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y sheetmeasure</pre>
+        <div class="row"><button type="button" id="ai-copy-cmd" class="btn small"><svg class="ic"><use href="#i-copy"/></svg>Copy command</button><a href="https://github.com/constructelligence-lab/sheetmeasure/blob/main/docs/AI.md" target="_blank" rel="noopener">Setup guide →</a></div>
       </div>
       <div class="ai-card">
         <h4>Things to ask</h4>
@@ -208,6 +210,7 @@
       <li><b>Pick a condition</b>, then click on the drawing. Lines and areas take a click per corner: <kbd>Enter</kbd> or a double-click finishes, <kbd>Esc</kbd> cancels, <kbd>Backspace</kbd> removes the last point.</li>
       <li><b>Read the quantities</b> on the right and export them.</li>
     </ol>
+    <p class="note">To fix a measurement, select it: drag it or any of its points, double-click an edge to add a point, and <kbd>Alt</kbd>-click a point to remove it.</p>
     <h3>Keys</h3>
     <p class="keys"><kbd>V</kbd> select · <kbd>H</kbd> or hold <kbd>Space</kbd> pan · <kbd>R</kbd> rectangle · <kbd>D</kbd> deduct · <kbd>S</kbd> snap · <kbd>L</kbd> labels · <kbd>Shift</kbd> while drawing locks to 45° · <kbd>Delete</kbd> removes the selected measurement · <kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom · <kbd>PageUp</kbd> <kbd>PageDown</kbd> pages · <kbd>⌘/Ctrl</kbd>+wheel zooms</p>
     <h3>Be careful with</h3>
@@ -226,6 +229,7 @@
 <script src="src/scale.js"></script>
 <script src="src/quantities.js"></script>
 <script src="src/project.js"></script>
+<script src="src/xlsx.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

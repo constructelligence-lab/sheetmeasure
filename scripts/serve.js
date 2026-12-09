@@ -13,5 +13,5 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(data);
   });
 });
-server.listen(port, () => console.log(`Open Takeoff on http://localhost:${port}/`));
+server.listen(port, () => console.log(`Sheetmeasure on http://localhost:${port}/`));
 module.exports = server;

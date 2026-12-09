@@ -27,12 +27,14 @@
     return {
       id: String(c.id || uid()).slice(0, 40), name: String(c.name || 'Untitled').slice(0, 60), type: c.type,
       color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : PALETTE[5], height: n(c.height), depth: n(c.depth), waste: n(c.waste) || 0, cost: n(c.cost) || 0,
+      // area only: roof or ramp slope in degrees; the measured plan area is multiplied by 1 / cos(slope)
+      slope: c.type === 'area' && n(c.slope) > 0 && n(c.slope) < 85 ? n(c.slope) : 0,
     };
   }
 
   /** A whole project from untrusted input. Throws when it is not a project; drops anything malformed inside one. */
   function cleanProject(p) {
-    if (!p || !Array.isArray(p.conditions) || !Array.isArray(p.items)) throw new Error('This is not an Open Takeoff project file.');
+    if (!p || !Array.isArray(p.conditions) || !Array.isArray(p.items)) throw new Error('This is not an Sheetmeasure project file.');
     const out = { units: p.units === 'metric' ? 'metric' : 'imperial', conditions: p.conditions.map(cleanCondition).filter(Boolean), scales: {}, items: [] };
     for (const [pg, s] of Object.entries(p.scales || {})) {
       if (s && s.mPerPt > 0 && Number.isInteger(+pg) && +pg >= 1) out.scales[+pg] = { mPerPt: +s.mPerPt, label: String(s.label || ''), source: String(s.source || 'saved') };
@@ -47,7 +49,7 @@
 
   /** The .takeoff.json file the app saves and the MCP server reads and writes. */
   function envelope(project, fingerprint) {
-    return { app: 'open-takeoff', version: 1, savedAt: new Date().toISOString(), fingerprint: fingerprint || null, project };
+    return { app: 'sheetmeasure', version: 1, savedAt: new Date().toISOString(), fingerprint: fingerprint || null, project };
   }
 
   function emptyProject(units) {

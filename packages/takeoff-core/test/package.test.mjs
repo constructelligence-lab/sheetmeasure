@@ -77,7 +77,7 @@ test('README: a missing scale is flagged, not guessed; deductions never go negat
 });
 
 test('README: cleanProject throws on junk and drops malformed items', () => {
-  assert.throws(() => project.cleanProject({ nope: 1 }), /not an Open Takeoff project/);
+  assert.throws(() => project.cleanProject({ nope: 1 }), /not an Sheetmeasure project/);
   const ok = project.cleanProject({ units: 'imperial', conditions: [{ id: 'c', type: 'count', name: 'D' }], items: [{ cond: 'c', pts: [[1, 2]] }, { cond: 'zzz', pts: [[1, 2]] }, { cond: 'c', pts: [['x', 2]] }] });
   assert.equal(ok.items.length, 1);
 });

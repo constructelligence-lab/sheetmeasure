@@ -29,12 +29,18 @@
     return project.units === 'metric' ? s.mPerPt : s.mPerPt / M_PER_FT;
   }
 
+  /** Plan area to surface area for a slope in degrees. A 6 in 12 roof is 26.565 degrees, factor 1.118. */
+  const slopeFactor = (deg) => (+deg > 0 && +deg < 85 ? 1 / Math.cos((+deg * Math.PI) / 180) : 1);
+  const degFromPitch = (riseIn12) => (Math.atan(+riseIn12 / 12) * 180) / Math.PI;
+  const pitchFromDeg = (deg) => 12 * Math.tan((+deg * Math.PI) / 180);
+  const slopeLabel = (project, deg) => (project.units === 'metric' ? `${trim(+deg)}°` : `${trim(pitchFromDeg(deg))} in 12`);
+
   /** Measured quantity of one item in the condition's own unit (LF/m, SF/m², EA), or null when its page has no scale. */
   function itemQty(project, item, cond) {
     if (cond.type === 'count') return 1;
     const k = unitsPerPoint(project, item.page);
     if (k == null) return null;
-    return cond.type === 'length' ? G.polylineLength(item.pts) * k : G.polygonArea(item.pts) * k * k;
+    return cond.type === 'length' ? G.polylineLength(item.pts) * k : G.polygonArea(item.pts) * k * k * slopeFactor(cond.slope);
   }
 
   const num = (v) => (Number.isFinite(+v) ? +v : 0);
@@ -70,7 +76,9 @@
       }
       const waste = num(cond.waste);
       const qty = base * (1 + waste / 100);
-      return { cond, unit, items, gross, deduct, net, unscaled, derived, billable: { qty, unit: baseUnit }, cost: qty * num(cond.cost) };
+      const factor = cond.type === 'area' ? slopeFactor(cond.slope) : 1;
+      const slope = factor > 1 ? { factor, planNet: net / factor, note: `${trim(net / factor)} ${unit} plan × ${factor.toFixed(3)} (${slopeLabel(project, cond.slope)})` } : null;
+      return { cond, unit, items, gross, deduct, net, unscaled, slope, derived, billable: { qty, unit: baseUnit }, cost: qty * num(cond.cost) };
     });
   }
 
@@ -88,32 +96,38 @@
   const csvLine = (a) => a.map(csvField).join(',');
   const round = (n, d) => (Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : '');
 
-  /** Summary CSV: one line per condition. */
-  function summaryCsv(project, pageFilter) {
+  /** Summary table: a header row then one row per condition. Used by the CSV and the Excel export. */
+  function summaryRows(project, pageFilter) {
     const rows = summarize(project, pageFilter);
-    const out = [csvLine(['Condition', 'Type', 'Items', 'Gross', 'Deductions', 'Net', 'Unit', 'Height or depth', 'Derived qty', 'Derived unit', 'Waste %', 'Priced qty', 'Priced unit', 'Unit cost', 'Extended cost'])];
+    const out = [(['Condition', 'Type', 'Items', 'Gross', 'Deductions', 'Net', 'Unit', 'Height or depth', 'Slope factor', 'Derived qty', 'Derived unit', 'Waste %', 'Priced qty', 'Priced unit', 'Unit cost', 'Extended cost'])];
     for (const r of rows) {
       const c = r.cond;
-      out.push(csvLine([c.name, c.type, r.items, round(r.gross, 2), round(r.deduct, 2), round(r.net, 2), r.unit,
+      out.push(([c.name, c.type, r.items, round(r.gross, 2), round(r.deduct, 2), round(r.net, 2), r.unit,
         c.type === 'length' ? c.height || '' : c.type === 'area' ? c.depth || '' : '',
+        r.slope ? round(r.slope.factor, 4) : '',
         r.derived ? round(r.derived.qty, 2) : '', r.derived ? r.derived.unit : '', num(c.waste), round(r.billable.qty, 2), r.billable.unit, num(c.cost) || '', num(c.cost) ? round(r.cost, 2) : '']));
     }
-    return out.join('\r\n') + '\r\n';
+    return out;
   }
 
+  const toCsv = (rows) => rows.map(csvLine).join('\r\n') + '\r\n';
+  /** Summary CSV: one line per condition. */
+  const summaryCsv = (project, pageFilter) => toCsv(summaryRows(project, pageFilter));
+
   /** Detail CSV: one line per measurement, so a number in the summary can be traced back to the drawing. */
-  function detailCsv(project) {
+  function detailRows(project) {
     const byId = new Map(project.conditions.map((c) => [c.id, c]));
-    const out = [csvLine(['Item', 'Condition', 'Type', 'Page', 'Deduction', 'Quantity', 'Unit', 'Points'])];
+    const out = [['Item', 'Condition', 'Type', 'Page', 'Deduction', 'Quantity', 'Unit', 'Points']];
     const u = UNIT[project.units] || UNIT.imperial;
     project.items.forEach((it, i) => {
       const c = byId.get(it.cond);
       if (!c) return;
       const q = itemQty(project, it, c);
-      out.push(csvLine([i + 1, c.name, c.type, it.page, it.deduct ? 'yes' : '', q == null ? 'no scale' : round(q, 2), u[c.type], it.pts.length]));
+      out.push([i + 1, c.name, c.type, it.page, it.deduct ? 'yes' : '', q == null ? 'no scale' : round(q, 2), u[c.type], it.pts.length]);
     });
-    return out.join('\r\n') + '\r\n';
+    return out;
   }
+  const detailCsv = (project) => toCsv(detailRows(project));
 
   /** Quantity label shown on the drawing, e.g. "42.5 LF" or "1,200 SF". */
   function formatQty(q, unit) {
@@ -180,6 +194,7 @@
     for (const r of rows) {
       const c = r.cond, work = [];
       if (c.type === 'area' && r.deduct > 0) work.push(`${formatQty(r.gross, r.unit)} gross − ${formatQty(r.deduct, r.unit)} deducted`);
+      if (r.slope && r.net > 0) work.push(r.slope.note);
       if (r.derived && r.net > 0) work.push(r.derived.note + ' = ' + formatQty(r.derived.qty, r.derived.unit));
       if (num(c.waste) > 0 && r.net > 0) work.push(`+${c.waste}% waste`);
       lines.push(`| ${c.name} (${c.type}) | ${r.items || c.type === 'count' ? formatQty(r.net, r.unit) : 'not measured'} | ${work.join('; ') || ''} | ${r.net > 0 ? formatQty(r.billable.qty, r.billable.unit) : ''} | ${num(c.cost) && r.net > 0 ? '$' + Math.round(r.cost).toLocaleString('en-US') : ''} |`);
@@ -193,5 +208,5 @@
     return lines.join('\n') + '\n';
   }
 
-  return { UNIT, unitsPerPoint, itemQty, summarize, totalCost, summaryCsv, detailCsv, formatQty, csvField, audit, aiSummary };
+  return { UNIT, slopeFactor, degFromPitch, pitchFromDeg, unitsPerPoint, itemQty, summarize, totalCost, summaryRows, detailRows, summaryCsv, detailCsv, formatQty, csvField, audit, aiSummary };
 });

@@ -183,11 +183,53 @@ test('CSV escapes, and the detail export traces each item', () => {
   p.conditions[0].name = 'Partitions, interior';
   const sum = Q.summaryCsv(p).split('\r\n');
   assert.ok(sum[0].startsWith('Condition,Type'));
-  assert.ok(sum[1].startsWith('"Partitions, interior",length,2,150,0,150,LF,9,1350,SF,5,1417.5,SF,3,4252.5'));
+  assert.ok(sum[1].startsWith('"Partitions, interior",length,2,150,0,150,LF,9,,1350,SF,5,1417.5,SF,3,4252.5'));
   const det = Q.detailCsv(p).trim().split('\r\n');
   assert.equal(det.length, 1 + p.items.length);
   assert.ok(det[4].includes('yes')); // the deduction
   assert.equal(Q.formatQty(1234.5, 'SF'), '1,235 SF');
   assert.equal(Q.formatQty(42.456, 'LF'), '42.46 LF');
   assert.equal(Q.formatQty(null, 'LF'), 'no scale');
+});
+
+// ── slope, point editing, Excel ─────────────────────────────────────────────────────────────────────────────────────
+test('a pitched area is multiplied up from plan to surface, and shows its working', () => {
+  near(Q.degFromPitch(6), 26.5650511771, 1e-6);
+  near(Q.pitchFromDeg(Q.degFromPitch(6)), 6, 1e-9);
+  near(Q.slopeFactor(Q.degFromPitch(6)), Math.sqrt(1.25), 1e-9);
+  assert.equal(Q.slopeFactor(0), 1); assert.equal(Q.slopeFactor(90), 1);
+  const p = project();
+  p.conditions[1].slope = Q.degFromPitch(6); p.conditions[1].waste = 0; p.conditions[1].cost = 0;
+  const r = Q.summarize(p).find((x) => x.cond.id === 'floor');
+  near(r.net, 4900 * Math.sqrt(1.25), 1e-6);
+  near(r.slope.planNet, 4900, 1e-6);
+  assert.match(r.slope.note, /4900 SF plan × 1\.118 \(6 in 12\)/);
+  assert.equal(Q.summarize(p).find((x) => x.cond.id === 'wall').slope, null);
+  assert.match(Q.aiSummary(p), /1\.118 \(6 in 12\)/);
+  const P = require('../src/project.js');
+  assert.equal(P.cleanCondition({ type: 'area', slope: 30 }).slope, 30);
+  assert.equal(P.cleanCondition({ type: 'length', slope: 30 }).slope, 0);
+  assert.equal(P.cleanCondition({ type: 'area', slope: 99 }).slope, 0);
+});
+
+test('nearestEdge says where a new point goes', () => {
+  const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.equal(G.nearestEdge([5, -1], sq, true).index, 1);
+  assert.equal(G.nearestEdge([-1, 5], sq, true).index, 4); // the closing edge
+  assert.equal(G.nearestEdge([11, 5], sq, false).index, 2);
+  near(G.nearestEdge([5, -2], sq, true).dist, 2);
+});
+
+test('the Excel workbook is a zip with both sheets, numbers as numbers and no formulas', () => {
+  const X = require('../src/xlsx.js');
+  assert.equal(X.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  const p = project();
+  p.conditions[0].name = '=HYPERLINK("x") <b> & co';
+  const bytes = X.workbook([{ name: 'Summary', rows: Q.summaryRows(p) }, { name: 'Measurements', rows: Q.detailRows(p) }]);
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.equal(text.slice(0, 2), 'PK');
+  assert.ok(text.includes('xl/worksheets/sheet2.xml'));
+  assert.ok(text.includes('<v>150</v>'));
+  assert.ok(!text.includes('<f>'));
+  assert.ok(text.includes('=HYPERLINK(&quot;x&quot;) &lt;b&gt; &amp; co'));
 });

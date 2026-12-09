@@ -104,7 +104,7 @@ function svg() {
   // title block
   const tx = 146, ty = 103;
   o.push(`<rect x="${tx}" y="${ty}" width="43" height="38" fill="none" stroke="#111" stroke-width="0.25"/>`);
-  [[0, 'SAMPLE DRAWING', 2, 700], [4, 'Fictional tenant fit-out,', 1.35, 400], [6, 'drawn to test Open Takeoff.', 1.35, 400], [10, 'PROJECT', 1.1, 400], [12.5, 'Sample Office Fit-Out', 1.8, 700], [17, 'SHEET TITLE', 1.1, 400], [19.5, 'First Floor Plan', 1.8, 700], [24, 'SCALE', 1.1, 400], [26.5, `1/8" = 1'-0"`, 1.8, 700], [30.5, 'SHEET A-101', 1.8, 700]]
+  [[0, 'SAMPLE DRAWING', 2, 700], [4, 'Fictional tenant fit-out,', 1.35, 400], [6, 'drawn to test Sheetmeasure.', 1.35, 400], [10, 'PROJECT', 1.1, 400], [12.5, 'Sample Office Fit-Out', 1.8, 700], [17, 'SHEET TITLE', 1.1, 400], [19.5, 'First Floor Plan', 1.8, 700], [24, 'SCALE', 1.1, 400], [26.5, `1/8" = 1'-0"`, 1.8, 700], [30.5, 'SHEET A-101', 1.8, 700]]
     .forEach(([dy, s, size, wt]) => text(tx + 1.5, ty + 3 + dy, s, size, `font-weight="${wt}"`));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24in" height="18in" viewBox="0 0 ${SHEET.w} ${SHEET.h}">${o.join('')}</svg>`;
 }

@@ -1,5 +1,5 @@
 {
- "app": "open-takeoff",
+ "app": "sheetmeasure",
  "version": 1,
  "savedAt": "2026-12-08T00:00:00.000Z",
  "fingerprint": null,
@@ -14,7 +14,8 @@
     "height": 9,
     "depth": null,
     "waste": 5,
-    "cost": 3.1
+    "cost": 3.1,
+    "slope": 0
    },
    {
     "id": "ext",
@@ -24,7 +25,8 @@
     "height": 12,
     "depth": null,
     "waste": 5,
-    "cost": 6.4
+    "cost": 6.4,
+    "slope": 0
    },
    {
     "id": "floor",
@@ -34,7 +36,8 @@
     "height": null,
     "depth": null,
     "waste": 10,
-    "cost": 4.25
+    "cost": 4.25,
+    "slope": 0
    },
    {
     "id": "slab",
@@ -44,7 +47,8 @@
     "height": null,
     "depth": 4,
     "waste": 0,
-    "cost": 165
+    "cost": 165,
+    "slope": 0
    },
    {
     "id": "door",
@@ -54,7 +58,8 @@
     "height": null,
     "depth": null,
     "waste": 0,
-    "cost": 480
+    "cost": 480,
+    "slope": 0
    },
    {
     "id": "win",
@@ -64,7 +69,8 @@
     "height": null,
     "depth": null,
     "waste": 0,
-    "cost": 620
+    "cost": 620,
+    "slope": 0
    },
    {
     "id": "col",
@@ -74,7 +80,8 @@
     "height": null,
     "depth": null,
     "waste": 0,
-    "cost": 350
+    "cost": 350,
+    "slope": 0
    }
   ],
   "scales": {

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/* Open Takeoff MCP server: lets Claude Code, Claude Desktop, Cursor and any MCP client read, check and edit saved takeoffs.
+/* Sheetmeasure MCP server: lets Claude Code, Claude Desktop, Cursor and any MCP client read, check and edit saved takeoffs.
  *
  * It works on `.takeoff.json` files (the app's Save button writes them), speaks the Model Context Protocol over stdio, has no
  * dependencies and never touches the network. Files are limited to one folder: the current directory, or TAKEOFF_DIR.
  *
- *   claude mcp add open-takeoff -- node /path/to/open-takeoff/mcp/server.js
+ *   claude mcp add sheetmeasure -- node /path/to/sheetmeasure/mcp/server.js
  */
 'use strict';
 const fs = require('fs');
@@ -137,14 +137,14 @@ const TOOLS = [
     description: 'Add a takeoff condition (a named thing to measure) to a file, creating the file if it does not exist. If the name already exists the condition is updated. Heights are in feet (imperial) or metres (metric); depths in inches or millimetres. The user then opens the file in the app and measures.',
     inputSchema: {
       type: 'object', required: ['file', 'name', 'type'], additionalProperties: false,
-      properties: { file: { type: 'string' }, name: { type: 'string' }, type: { type: 'string', enum: ['length', 'area', 'count'] }, height: { type: 'number', minimum: 0 }, depth: { type: 'number', minimum: 0 }, waste_percent: { type: 'number', minimum: 0, maximum: 100 }, unit_cost: { type: 'number', minimum: 0 }, color: { type: 'string', description: '#rrggbb' }, units: { type: 'string', enum: ['imperial', 'metric'], description: 'Only used when the file is created.' } },
+      properties: { file: { type: 'string' }, name: { type: 'string' }, type: { type: 'string', enum: ['length', 'area', 'count'] }, height: { type: 'number', minimum: 0 }, depth: { type: 'number', minimum: 0 }, waste_percent: { type: 'number', minimum: 0, maximum: 100 }, unit_cost: { type: 'number', minimum: 0 }, slope_degrees: { type: 'number', minimum: 0, maximum: 84, description: 'Area only: roof or ramp slope in degrees (6 in 12 is 26.565).' }, color: { type: 'string', description: '#rrggbb' }, units: { type: 'string', enum: ['imperial', 'metric'], description: 'Only used when the file is created.' } },
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run(a) {
       const h = load(a.file, { units: a.units });
       const p = h.env.project;
       const cur = p.conditions.find((c) => c.name.toLowerCase() === String(a.name).toLowerCase());
-      const next = P.cleanCondition({ id: cur ? cur.id : P.uid(), name: a.name, type: a.type, color: a.color || (cur ? cur.color : P.PALETTE[p.conditions.length % P.PALETTE.length]), height: a.height, depth: a.depth, waste: a.waste_percent, cost: a.unit_cost });
+      const next = P.cleanCondition({ id: cur ? cur.id : P.uid(), name: a.name, type: a.type, color: a.color || (cur ? cur.color : P.PALETTE[p.conditions.length % P.PALETTE.length]), height: a.height, depth: a.depth, waste: a.waste_percent, cost: a.unit_cost, slope: a.slope_degrees });
       if (!next) throw new ToolError('type must be length, area or count.');
       if (cur) { if (cur.type !== next.type) p.items = p.items.filter((i) => i.cond !== cur.id); Object.assign(cur, next); } else p.conditions.push(next);
       save(h);
@@ -220,7 +220,7 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS = `Open Takeoff keeps construction takeoffs in .takeoff.json files (saved from the browser app). Use list_takeoff_files to find them, get_quantities to read them and audit_takeoff to check them. Quantities are what a person measured on a drawing at a stated scale: report them with their working, say which inputs (heights, depths, waste, costs) are the estimator's assumptions, and treat audit findings as questions, not errors. Edits (add_condition, set_scale, add_measurement) change the file on disk; tell the user to reload it in the app.`;
+const INSTRUCTIONS = `Sheetmeasure keeps construction takeoffs in .takeoff.json files (saved from the browser app). Use list_takeoff_files to find them, get_quantities to read them and audit_takeoff to check them. Quantities are what a person measured on a drawing at a stated scale: report them with their working, say which inputs (heights, depths, waste, costs) are the estimator's assumptions, and treat audit findings as questions, not errors. Edits (add_condition, set_scale, add_measurement) change the file on disk; tell the user to reload it in the app.`;
 
 // ── protocol ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
@@ -234,7 +234,7 @@ function handle(msg) {
     switch (method) {
       case 'initialize': {
         const want = params && params.protocolVersion;
-        return reply(id, { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'open-takeoff', title: 'Open Takeoff', version: pkg.version }, instructions: INSTRUCTIONS });
+        return reply(id, { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'sheetmeasure', title: 'Sheetmeasure', version: pkg.version }, instructions: INSTRUCTIONS });
       }
       case 'ping': return reply(id, {});
       case 'tools/list': return reply(id, { tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations })) });
@@ -267,6 +267,6 @@ if (require.main === module) {
     try { msg = JSON.parse(line); } catch (e) { return fail(null, -32700, 'Parse error'); }
     if (Array.isArray(msg)) msg.forEach(handle); else handle(msg);
   });
-  process.stderr.write(`open-takeoff MCP server ready; folder ${ROOT}\n`);
+  process.stderr.write(`sheetmeasure MCP server ready; folder ${ROOT}\n`);
 }
 module.exports = { TOOLS, handle, ROOT };

@@ -84,6 +84,17 @@
     return best;
   }
 
+  /** The edge of a path nearest to p: { index, dist }, where index is the position a new point would be inserted at. */
+  function nearestEdge(p, pts, closed) {
+    let best = { index: -1, dist: Infinity };
+    const edges = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < edges; i++) {
+      const d = pointToSegment(p, pts[i], pts[(i + 1) % pts.length]);
+      if (d < best.dist) best = { index: i + 1, dist: d };
+    }
+    return best;
+  }
+
   /** Snap p to the nearest candidate within radius. Returns { pt, snapped }. */
   function snapPoint(p, candidates, radius) {
     let best = null, bd = radius;
@@ -109,5 +120,5 @@
     return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
   }
 
-  return { dist, polylineLength, polygonArea, centroid, midpointAlong, pointToSegment, pointInPolygon, distanceToPath, snapPoint, constrain, rectFromCorners };
+  return { dist, polylineLength, polygonArea, centroid, midpointAlong, pointToSegment, pointInPolygon, distanceToPath, nearestEdge, snapPoint, constrain, rectFromCorners };
 });

@@ -1,4 +1,4 @@
-# Contributing to Open Takeoff
+# Contributing to Sheetmeasure
 
 Thanks for looking. This is a small, dependency-free browser app. The goal is that a quantity on screen can be trusted and traced.
 

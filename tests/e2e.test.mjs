@@ -119,16 +119,16 @@ test('Copy for AI puts a readable summary on the clipboard', async () => {
   await page.click('#btn-ai-copy');
   await page.waitForFunction(() => /Copied/.test(document.querySelector('#btn-ai-copy').textContent));
   const clip = await page.evaluate(() => navigator.clipboard.readText());
-  assert.match(clip, /^Below is a construction takeoff I measured in Open Takeoff/);
+  assert.match(clip, /^Below is a construction takeoff I measured in Sheetmeasure/);
   assert.match(clip, /\| Interior partitions \(length\) \| 180 LF/);
   assert.match(clip, /\| Doors \(count\) \| 9 EA/);
   assert.match(clip, /## Checks/);
   await page.click('#btn-ai');
   await page.waitForSelector('#dlg-ai[open]');
-  assert.match(await page.textContent('#ai-cmd'), /claude mcp add open-takeoff/);
+  assert.match(await page.textContent('#ai-cmd'), /claude mcp add sheetmeasure/);
   await page.click('#ai-copy-json');
   const json = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  assert.equal(json.app, 'open-takeoff');
+  assert.equal(json.app, 'sheetmeasure');
   assert.equal(json.project.items.length, (await S()).items);
   await page.keyboard.press('Escape');
 });
@@ -196,7 +196,7 @@ test('Save writes a project file and Load restores it', async () => {
   const file = path.join(os.tmpdir(), 'takeoff-test.takeoff.json');
   await dl.saveAs(file);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.equal(saved.app, 'open-takeoff');
+  assert.equal(saved.app, 'sheetmeasure');
   assert.equal(saved.fingerprint.name, 'sample-plan.pdf');
   const items = (await S()).items;
   assert.equal(saved.project.items.length, items);
@@ -218,6 +218,55 @@ test('Page PNG exports the sheet with the measurements on it', async () => {
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
   const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
   assert.ok(w > 800 && h > 600 && Math.abs(w / h - 1728 / 1296) < 0.01, `png ${w}x${h}`);
+});
+
+test('editing: drag a point, move a shape, add and remove a point, each one undo step', async () => {
+  const state = () => page.evaluate(() => { const S = window.__takeoff.S; const c = S.project.conditions.find((x) => x.name === 'Interior partitions'); return S.project.items.filter((i) => i.cond === c.id)[3].pts.map((p) => p.slice()); });
+  await page.keyboard.press('v'); await page.keyboard.press('Escape');
+  const [a, b] = truth.partitions.segmentsPt[3]; // 30 ft run between the conference and break rooms
+  const quarter = [a[0] + (b[0] - a[0]) * 0.3, a[1]];
+  await click(quarter);
+  const before = await state();
+  // drag the end point 45 pt (5 ft) down
+  await page.keyboard.press('s'); // snap off
+  let [x, y] = await screen(b); const [x2, y2] = await screen([b[0], b[1] + 45]);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 6 }); await page.mouse.up();
+  let now = await state();
+  assert.ok(Math.abs(now[1][1] - (b[1] + 45)) < 2.5, JSON.stringify(now));
+  assert.deepEqual(now[0], before[0]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await state(), before);
+  // move the whole run
+  await click(quarter);
+  [x, y] = await screen(quarter); const [x3, y3] = await screen([quarter[0], quarter[1] - 36]);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x3, y3, { steps: 6 }); await page.mouse.up();
+  now = await state();
+  assert.ok(Math.abs((before[0][1] - now[0][1]) - 36) < 2.5 && Math.abs((before[1][1] - now[1][1]) - 36) < 2.5, JSON.stringify(now));
+  await page.keyboard.press('Control+z');
+  // double-click an edge to add a point, Alt-click it to remove it
+  await click(quarter);
+  [x, y] = await screen(quarter);
+  await page.waitForTimeout(600);
+  await page.mouse.dblclick(x, y);
+  assert.equal((await state()).length, 3);
+  await page.waitForTimeout(600);
+  await page.keyboard.down('Alt'); await page.mouse.click(x, y); await page.keyboard.up('Alt');
+  assert.deepEqual((await state()).length, 2);
+  await page.keyboard.press('s');
+});
+
+test('pitch on an area condition multiplies the area, and the Excel export downloads', async () => {
+  await page.locator('.cond-wrap', { hasText: 'Slab, 4 in' }).hover();
+  await page.locator('[aria-label="Edit Slab, 4 in"]').click();
+  await page.fill('#c-slope', '6');
+  await page.click('#c-save');
+  within((await rows())['Slab, 4 in'].net, truth.building.areaSF * Math.sqrt(1.25), 0.01, 'sloped SF');
+  assert.match(await page.textContent('#results'), /1\.118 \(6 in 12\)/);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-xlsx')]);
+  const file = path.join(os.tmpdir(), 'takeoff-test.xlsx');
+  await dl.saveAs(file);
+  assert.equal(fs.readFileSync(file).subarray(0, 2).toString(), 'PK');
+  await page.keyboard.press('Control+z');
 });
 
 test('metric: switching units converts heights and reports metres', async () => {

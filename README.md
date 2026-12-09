@@ -1,24 +1,28 @@
-# Open Takeoff
+# Sheetmeasure
+
+*Formerly "Open Takeoff". Renamed so it is not confused with the separate [OpenTakeoff](https://github.com/Kentucky-ai/opentakeoff) project, a much larger takeoff, estimating and bidding application. Sheetmeasure is deliberately small: it measures, in your browser, and nothing else.*
 
 **Guide, limits and install:** [constructelligence.co/guides/free-pdf-takeoff-tool/](https://constructelligence.co/guides/free-pdf-takeoff-tool/) · More tools: [open-source construction tools](https://constructelligence.co/guides/open-source-construction-tools/)
 
 **Free, open-source construction takeoff in your browser.** Open a PDF plan, set the scale, measure lengths, areas and counts, and export the quantities. The PDF never leaves your machine: no server, no account, no upload.
 
 <p align="center">
-  <img src="assets/screenshots/hero.png" alt="Open Takeoff measuring a floor plan: partitions in linear feet, rooms in square feet and doors counted, with the quantities listed on the right" width="100%">
+  <img src="assets/screenshots/hero.png" alt="Sheetmeasure measuring a floor plan: partitions in linear feet, rooms in square feet and doors counted, with the quantities listed on the right" width="100%">
 </p>
 
 ![licence](https://img.shields.io/badge/licence-MIT-6e7781) ![dependencies](https://img.shields.io/badge/runtime%20dependencies-none-2ea043) ![network](https://img.shields.io/badge/network-none-2ea043) ![tests](https://img.shields.io/badge/tests-unit%20%2B%20end--to--end-1f6feb)
 
-**Try it:** <https://constructelligence-lab.github.io/open-takeoff/> (hosted on GitHub Pages), or run it yourself in one command (below). Click **Try the sample** to measure a fictional tenant fit-out whose quantities are known.
+**Try it:** <https://constructelligence-lab.github.io/sheetmeasure/> (hosted on GitHub Pages), or run it yourself in one command (below). Click **Try the sample** to measure a fictional tenant fit-out whose quantities are known.
 
 ## What it does
 
 - **Measure on a PDF plan.** Linear runs (walls, pipe, curb), areas (floors, slab, roof) with rectangles or polygons, and counts (doors, fixtures, columns).
 - **Set the scale three ways.** Pick a preset (architectural, engineering, metric), use the scale the sheet states (read from its text), or click two points a known distance apart and type the distance (`80'-0"`, `12.5`, `3.2m`).
 - **Conditions, like a real takeoff.** Each condition has a colour, a type, and optional **height** (wall area from length), **depth** (volume from area), **waste %** and **unit cost**. Quantities show their working: `180 LF × 9 ft high = 1,620 SF, +5% waste = 1,701 SF`.
+- **Fix a measurement.** Drag it or any of its points; double-click an edge to add a point; Alt-click a point to remove it.
+- **Pitched roofs and ramps.** Give an area condition a pitch (rise in 12) or a slope in degrees, and the plan area is multiplied up to the surface, with the factor shown.
 - **Deductions.** Draw an opening or void in Deduct mode and it comes off the area.
-- **Export.** Summary CSV (one line per condition), detail CSV (one line per measurement, so every number can be traced), copy-to-Excel, a PNG of the page with the measurements on it, and a `.takeoff.json` you can save and reload.
+- **Export.** An Excel workbook (summary and every measurement), summary CSV (one line per condition), detail CSV (one line per measurement, so every number can be traced), copy-to-Excel, a PNG of the page with the measurements on it, and a `.takeoff.json` you can save and reload.
 - **Imperial and metric.** LF / SF / CY / EA, or m / m² / m³.
 - **Works with AI tools.** **Copy for AI** puts the quantities, their working and a set of checks on your clipboard for Claude, ChatGPT or any chat. An included **MCP server** lets Claude Code, Claude Desktop and Cursor read, audit and edit your saved takeoffs. See [Use it with AI tools](#use-it-with-ai-tools-claude-code-and-mcp).
 - **Private and offline.** Everything runs in the page. Measurements are kept in your browser's local storage and in files you save.
@@ -26,13 +30,13 @@
 
 | Start | Dark mode | AI tools |
 | --- | --- | --- |
-| <img src="assets/screenshots/empty.png" alt="Start screen with a drop zone for a PDF drawing" width="100%"> | <img src="assets/screenshots/dark.png" alt="Open Takeoff in dark mode with a measured plan" width="100%"> | <img src="assets/screenshots/ai.png" alt="The AI dialog: copy a summary for an assistant, or connect Claude Code over MCP" width="100%"> |
+| <img src="assets/screenshots/empty.png" alt="Start screen with a drop zone for a PDF drawing" width="100%"> | <img src="assets/screenshots/dark.png" alt="Sheetmeasure in dark mode with a measured plan" width="100%"> | <img src="assets/screenshots/ai.png" alt="The AI dialog: copy a summary for an assistant, or connect Claude Code over MCP" width="100%"> |
 
 ## Run it
 
 ```bash
-git clone https://github.com/constructelligence-lab/open-takeoff.git
-cd open-takeoff
+git clone https://github.com/constructelligence-lab/sheetmeasure.git
+cd sheetmeasure
 npm start            # serves http://localhost:5174 with a tiny built-in server (no install needed)
 ```
 
@@ -40,14 +44,14 @@ Any static server works (`python3 -m http.server`). It needs `http://`, not `fil
 
 ## Use it with AI tools, Claude Code and MCP
 
-Open Takeoff does the measuring; an assistant is useful around it: checking a takeoff for omissions, drafting conditions, answering "does this add up?". Two ways to connect them, and nothing is sent anywhere unless you choose to.
+Sheetmeasure does the measuring; an assistant is useful around it: checking a takeoff for omissions, drafting conditions, answering "does this add up?". Two ways to connect them, and nothing is sent anywhere unless you choose to.
 
 **1. Copy for AI.** One click copies the quantities with their working, the scale, your assumptions and the app's checks as text, ready to paste into any chat.
 
 **2. An MCP server** (`mcp/server.js`, no dependencies, no network) so Claude Code, Claude Desktop, Cursor and other [MCP](https://modelcontextprotocol.io) clients can work on your saved `.takeoff.json` files:
 
 ```bash
-claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y open-takeoff
+claude mcp add sheetmeasure -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y sheetmeasure
 ```
 
 Then ask: *"Audit my takeoff and tell me what to double-check before I price it,"* or *"add conditions for footings, slab and rebar to bid.takeoff.json."*
@@ -75,14 +79,12 @@ Tested in Chrome. Firefox and Safari should work (standard PDF.js, SVG and canva
 
 ## What is not here yet
 
-No automatic takeoff or symbol search, no curves or arcs, no slope or pitch factor, no editing a measurement's points after drawing (delete and redraw), no layers or revisions, and the interface is not tuned for touch. These are the next things to build; issues and pull requests are welcome. Ideas, roughly in order of how often estimators ask for them:
+No automatic takeoff or symbol search, no curves or arcs, no layers or revisions, and the interface is not tuned for touch. For automatic reading of drawings, estimating and bidding, use a fuller application. These are the next things to build; issues and pull requests are welcome. Ideas, roughly in order of how often estimators ask for them:
 
-1. Edit vertices of an existing measurement
-2. Slope / pitch factor for roofs and ramps
-3. Arcs and curved runs
-4. Count by matching a symbol you pick (template matching)
-5. Export to `.xlsx`
-6. Page-to-page scale templates and revision overlays
+1. Arcs and curved runs
+2. Count by matching a symbol you pick (template matching)
+3. Work offline as an installable web app
+4. Page-to-page scale templates and revision overlays
 
 ## Project layout
 
@@ -103,7 +105,7 @@ tests/              unit and end-to-end tests
 
 ## Part of Constructelligence Lab
 
-Open Takeoff is one of the open-source construction tools from [Constructelligence Lab](https://github.com/constructelligence-lab): see also [construction-mcp](https://github.com/constructelligence-lab/construction-mcp), [construction-data-migration](https://github.com/constructelligence-lab/construction-data-migration) and [construction-agent-skills](https://github.com/constructelligence-lab/construction-agent-skills).
+Sheetmeasure is one of the open-source construction tools from [Constructelligence Lab](https://github.com/constructelligence-lab): see also [construction-mcp](https://github.com/constructelligence-lab/construction-mcp), [construction-data-migration](https://github.com/constructelligence-lab/construction-data-migration) and [construction-agent-skills](https://github.com/constructelligence-lab/construction-agent-skills).
 
 ## Licence
 

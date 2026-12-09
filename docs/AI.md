@@ -1,6 +1,6 @@
-# Using Open Takeoff with AI tools, Claude Code and MCP
+# Using Sheetmeasure with AI tools, Claude Code and MCP
 
-Open Takeoff does the measuring: you click, it computes. An AI assistant is useful around that: checking a takeoff for omissions, drafting conditions from a spec, answering "does this add up?", or writing the summary. There are two ways to connect them, and neither sends anything anywhere unless you choose to.
+Sheetmeasure does the measuring: you click, it computes. An AI assistant is useful around that: checking a takeoff for omissions, drafting conditions from a spec, answering "does this add up?", or writing the summary. There are two ways to connect them, and neither sends anything anywhere unless you choose to.
 
 | | What it is | Needs |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Open Takeoff does the measuring: you click, it computes. An AI assistant is usef
 In the app, click **Copy for AI** under the quantities (or **AI**, then **Copy summary**). You get something like:
 
 ```
-Below is a construction takeoff I measured in Open Takeoff. Check it for omissions and mistakes, ...
+Below is a construction takeoff I measured in Sheetmeasure. Check it for omissions and mistakes, ...
 
 # Takeoff: sample-plan
 
@@ -41,19 +41,19 @@ Save a takeoff from the app (**Save** writes `<name>.takeoff.json`), then point 
 **Claude Code**
 
 ```bash
-claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y open-takeoff
+claude mcp add sheetmeasure -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y sheetmeasure
 ```
 
-That runs the published [`open-takeoff`](https://www.npmjs.com/package/open-takeoff) package with `npx`, so there is nothing to clone or install. If you would rather run a local copy, clone the repository and use `node /path/to/open-takeoff/mcp/server.js` in its place.
+That runs the published [`sheetmeasure`](https://www.npmjs.com/package/sheetmeasure) package with `npx`, so there is nothing to clone or install. If you would rather run a local copy, clone the repository and use `node /path/to/sheetmeasure/mcp/server.js` in its place.
 
 Or commit a project-level `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
-    "open-takeoff": {
+    "sheetmeasure": {
       "command": "npx",
-      "args": ["-y", "open-takeoff"],
+      "args": ["-y", "sheetmeasure"],
       "env": { "TAKEOFF_DIR": "/path/to/your/takeoffs" }
     }
   }
@@ -65,7 +65,7 @@ Or commit a project-level `.mcp.json`:
 Try it on the sample straight away:
 
 ```bash
-TAKEOFF_DIR=/path/to/open-takeoff/samples node mcp/server.js     # speaks MCP on stdin/stdout
+TAKEOFF_DIR=/path/to/sheetmeasure/samples node mcp/server.js     # speaks MCP on stdin/stdout
 ```
 
 or add the server with `TAKEOFF_DIR` pointing at `samples/` and ask: *"Audit sample-plan.takeoff.json and tell me what to double-check before I price it."*

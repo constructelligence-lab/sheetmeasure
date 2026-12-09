@@ -1,5 +1,5 @@
 'use strict';
-/* @constructelligence/takeoff-core: the measurement maths behind Open Takeoff, as a library.
+/* @constructelligence/takeoff-core: the measurement maths behind Sheetmeasure, as a library.
  * Four modules, all plain functions on plain data, no DOM and no dependencies:
  *   geometry   lengths, areas, snapping, hit testing, on [x, y] points
  *   scale      drawing scales ("1/8\" = 1'-0\""), typed dimensions ("12'-6\""), calibration

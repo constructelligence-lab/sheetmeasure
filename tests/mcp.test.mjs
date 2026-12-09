@@ -33,7 +33,7 @@ test.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }
 test('initialize negotiates a protocol version and describes the server', async () => {
   const m = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
   assert.equal(m.result.protocolVersion, '2025-06-18');
-  assert.equal(m.result.serverInfo.name, 'open-takeoff');
+  assert.equal(m.result.serverInfo.name, 'sheetmeasure');
   assert.ok(m.result.capabilities.tools);
   assert.match(m.result.instructions, /takeoff/i);
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
@@ -96,7 +96,7 @@ test('add_condition, set_scale and add_measurement build a takeoff from nothing'
   assert.ok(Math.abs(row.derived.quantity - (4000 * 0.5) / 27) < 0.01); // 6 in deep: 74.07 CY
   // the file on disk is a valid project the app can load
   const disk = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-  assert.equal(disk.app, 'open-takeoff');
+  assert.equal(disk.app, 'sheetmeasure');
   assert.equal(P.cleanProject(disk.project).items.length, 1);
 });
 

@@ -1,12 +1,12 @@
 {
-  "name": "open-takeoff",
-  "version": "0.1.1",
-  "description": "Free, open-source construction takeoff in the browser: measure lengths, areas and counts on PDF plans. No upload, no server, no account.",
+  "name": "sheetmeasure",
+  "version": "0.2.0",
+  "description": "Sheetmeasure: a small, private takeoff tool for PDF plans. Measure lengths, areas and counts in your browser; nothing is uploaded. Includes an MCP server.",
   "license": "MIT",
-  "homepage": "https://github.com/constructelligence-lab/open-takeoff",
+  "homepage": "https://github.com/constructelligence-lab/sheetmeasure",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/constructelligence-lab/open-takeoff.git"
+    "url": "git+https://github.com/constructelligence-lab/sheetmeasure.git"
   },
   "keywords": [
     "construction",
@@ -22,7 +22,7 @@
   ],
   "private": false,
   "bin": {
-    "open-takeoff-mcp": "mcp/server.js"
+    "sheetmeasure": "mcp/server.js"
   },
   "scripts": {
     "start": "node scripts/serve.js",
@@ -38,13 +38,14 @@
   "engines": {
     "node": ">=20"
   },
-  "mcpName": "io.github.constructelligence-lab/open-takeoff",
+  "mcpName": "io.github.constructelligence-lab/sheetmeasure",
   "files": [
     "mcp/server.js",
     "src/geometry.js",
     "src/scale.js",
     "src/quantities.js",
     "src/project.js",
+    "src/xlsx.js",
     "docs/AI.md",
     "README.md",
     "LICENSE"

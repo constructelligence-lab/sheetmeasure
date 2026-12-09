@@ -33,6 +33,6 @@ t.doors.centresPt.forEach((p) => add('door', [p]));
 t.windows.centresPt.forEach((p) => add('win', [p]));
 t.columns.centresPt.forEach((p) => add('col', [p]));
 
-const env = { app: 'open-takeoff', version: 1, savedAt: '2026-12-08T00:00:00.000Z', fingerprint: null, project: P.cleanProject(project) };
+const env = { app: 'sheetmeasure', version: 1, savedAt: '2026-12-08T00:00:00.000Z', fingerprint: null, project: P.cleanProject(project) };
 fs.writeFileSync(path.join(dir, 'sample-plan.takeoff.json'), JSON.stringify(env, null, 1) + '\n');
 console.log('sample-plan.takeoff.json:', env.project.items.length, 'measurements');
