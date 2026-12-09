@@ -47,7 +47,7 @@ Open Takeoff does the measuring; an assistant is useful around it: checking a ta
 **2. An MCP server** (`mcp/server.js`, no dependencies, no network) so Claude Code, Claude Desktop, Cursor and other [MCP](https://modelcontextprotocol.io) clients can work on your saved `.takeoff.json` files:
 
 ```bash
-claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y github:constructelligence-lab/open-takeoff
+claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y open-takeoff
 ```
 
 Then ask: *"Audit my takeoff and tell me what to double-check before I price it,"* or *"add conditions for footings, slab and rebar to bid.takeoff.json."*
@@ -60,7 +60,7 @@ The server only touches `.takeoff.json` files inside one folder, never deletes a
 
 ## Use the maths in your own app
 
-The measurement maths (scales, dimensions, lengths, areas, quantities with waste and cost, the project model and its validation) is available as a library with TypeScript types and no dependencies: [`@constructelligence/takeoff-core`](packages/takeoff-core). It ships exactly the modules this app runs, and a test fails if the copies drift.
+The measurement maths (scales, dimensions, lengths, areas, quantities with waste and cost, the project model and its validation) is available as a library with TypeScript types and no dependencies: [`@constructelligence/takeoff-core`](packages/takeoff-core) (`npm install @constructelligence/takeoff-core`). It ships exactly the modules this app runs, and a test fails if the copies drift.
 
 ## Is it right?
 

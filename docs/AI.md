@@ -41,10 +41,10 @@ Save a takeoff from the app (**Save** writes `<name>.takeoff.json`), then point 
 **Claude Code**
 
 ```bash
-claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y github:constructelligence-lab/open-takeoff
+claude mcp add open-takeoff -e TAKEOFF_DIR=$HOME/takeoffs -- npx -y open-takeoff
 ```
 
-That runs the server straight from GitHub with `npx`, so there is nothing to clone or install. If you would rather run a local copy, clone the repository and use `node /path/to/open-takeoff/mcp/server.js` in its place.
+That runs the published [`open-takeoff`](https://www.npmjs.com/package/open-takeoff) package with `npx`, so there is nothing to clone or install. If you would rather run a local copy, clone the repository and use `node /path/to/open-takeoff/mcp/server.js` in its place.
 
 Or commit a project-level `.mcp.json`:
 
@@ -53,7 +53,7 @@ Or commit a project-level `.mcp.json`:
   "mcpServers": {
     "open-takeoff": {
       "command": "npx",
-      "args": ["-y", "github:constructelligence-lab/open-takeoff"],
+      "args": ["-y", "open-takeoff"],
       "env": { "TAKEOFF_DIR": "/path/to/your/takeoffs" }
     }
   }
