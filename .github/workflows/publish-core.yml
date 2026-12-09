@@ -1,0 +1,27 @@
+name: publish takeoff-core to npm
+
+# Publishes @constructelligence/takeoff-core when a tag core-v* is pushed (for example core-v0.1.0). Needs the repository
+# secret NPM_TOKEN. The package version in packages/takeoff-core/package.json must match the tag.
+on:
+  push:
+    tags: ["core-v*"]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, registry-url: "https://registry.npmjs.org" }
+      - run: node scripts/sync-core.js --check
+      - run: npm test
+        working-directory: packages/takeoff-core
+      - name: The tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/core-v')
+        run: test "core-v$(node -p "require('./packages/takeoff-core/package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm publish --provenance --access public
+        working-directory: packages/takeoff-core
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,0 +1,22 @@
+{
+  "name": "@constructelligence/takeoff-core",
+  "version": "0.1.0",
+  "description": "Construction takeoff maths: drawing scales, dimensions, lengths, areas, quantities with waste and cost, from Open Takeoff. No dependencies.",
+  "license": "MIT",
+  "main": "./index.js",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "import": "./index.mjs", "require": "./index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "index.mjs", "index.d.ts", "lib", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "sideEffects": false,
+  "keywords": ["construction", "takeoff", "quantity-takeoff", "estimating", "scale", "plans", "pdf", "aec", "measurement", "quantities"],
+  "homepage": "https://constructelligence.co/guides/free-pdf-takeoff-tool/",
+  "repository": { "type": "git", "url": "git+https://github.com/constructelligence-lab/open-takeoff.git", "directory": "packages/takeoff-core" },
+  "bugs": { "url": "https://github.com/constructelligence-lab/open-takeoff/issues" },
+  "publishConfig": { "access": "public" },
+  "scripts": { "test": "node --test test/package.test.mjs" }
+}

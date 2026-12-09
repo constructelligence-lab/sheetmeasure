@@ -58,6 +58,10 @@ Then ask: *"Audit my takeoff and tell me what to double-check before I price it,
 
 The server only touches `.takeoff.json` files inside one folder, never deletes anything, and every number it returns traces back to a measurement a person made. It does not read PDFs or find things on a drawing. Full setup for Claude Code, Claude Desktop and Cursor, the tool reference and example prompts: **[docs/AI.md](docs/AI.md)**. A fully measured `samples/sample-plan.takeoff.json` is included to try it on.
 
+## Use the maths in your own app
+
+The measurement maths (scales, dimensions, lengths, areas, quantities with waste and cost, the project model and its validation) is available as a library with TypeScript types and no dependencies: [`@constructelligence/takeoff-core`](packages/takeoff-core). It ships exactly the modules this app runs, and a test fails if the copies drift.
+
 ## Is it right?
 
 A takeoff tool that gets the numbers wrong is worse than none, so the numbers are tested:

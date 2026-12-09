@@ -26,10 +26,11 @@
   },
   "scripts": {
     "start": "node scripts/serve.js",
-    "test": "node --test tests/core.test.mjs tests/mcp.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/mcp.test.mjs && node scripts/sync-core.js --check && npm test --prefix packages/takeoff-core",
     "mcp": "node mcp/server.js",
     "test:e2e": "node --test --test-timeout=120000 tests/e2e.test.mjs",
-    "sample": "node scripts/make-sample.js"
+    "sample": "node scripts/make-sample.js",
+    "core:sync": "node scripts/sync-core.js"
   },
   "devDependencies": {
     "playwright-core": "^1.50.0"
