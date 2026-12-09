@@ -1,5 +1,7 @@
 # Open Takeoff
 
+**Guide, limits and install:** [constructelligence.co/guides/free-pdf-takeoff-tool/](https://constructelligence.co/guides/free-pdf-takeoff-tool/) · More tools: [open-source construction tools](https://constructelligence.co/guides/open-source-construction-tools/)
+
 **Free, open-source construction takeoff in your browser.** Open a PDF plan, set the scale, measure lengths, areas and counts, and export the quantities. The PDF never leaves your machine: no server, no account, no upload.
 
 <p align="center">
