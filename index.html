@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
-<title>Sheetmeasure: measure PDF construction drawings in your browser</title>
+<title>OpenTakeoff: measure PDF construction drawings in your browser</title>
 <meta name="description" content="Free, open-source construction takeoff in the browser. Open a PDF plan, set the scale, measure lengths, areas and counts, and export the quantities. Nothing is uploaded.">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="src/styles.css">
@@ -14,27 +14,29 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-select" viewBox="0 0 24 24"><path d="M6 3.5l12.5 7.2-5.6 1.7-2.2 5.7z"/></symbol>
   <symbol id="i-pan" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-2.8 2.8M12 3l2.8 2.8M12 21l-2.8-2.8M12 21l2.8-2.8M3 12l2.8-2.8M3 12l2.8 2.8M21 12l-2.8-2.8M21 12l-2.8 2.8"/></symbol>
-  <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2.2"/></symbol>
-  <symbol id="i-deduct" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="13" rx="2.2" stroke-dasharray="3 2.6"/><path d="M8.5 12h7"/></symbol>
+  <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12"/></symbol>
+  <symbol id="i-fill" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14"/><circle cx="12" cy="12" r="2.2"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="9" height="9"/><rect x="11.5" y="11.5" width="9" height="9" stroke-dasharray="3 2"/></symbol>
+  <symbol id="i-deduct" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="13" stroke-dasharray="3 2.6"/><path d="M8.5 12h7"/></symbol>
   <symbol id="i-snap" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v4.3M12 16.2v4.3M3.5 12h4.3M16.2 12h4.3"/></symbol>
   <symbol id="i-label" viewBox="0 0 24 24"><path d="M3.5 4.5h8.2l8.8 8.8a1.6 1.6 0 010 2.2l-4.9 4.9a1.6 1.6 0 01-2.2 0L3.5 11.6z"/><circle cx="8" cy="9" r="1.2"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6.5L4.5 11 9 15.5"/><path d="M5 11h9a5.5 5.5 0 010 11h-3"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 6.5L19.5 11 15 15.5"/><path d="M19 11h-9a5.5 5.5 0 000 11h3"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4.5h4.5M20 9V4.5h-4.5M4 15v4.5h4.5M20 15v4.5h-4.5"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.2h7a2 2 0 012 2v8.3a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.4"/><path d="M15.5 8.5V6.9a2 2 0 00-2-2H6.9a2 2 0 00-2 2v6.6a2 2 0 002 2h1.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5V6.9a2 2 0 00-2-2H6.9a2 2 0 00-2 2v6.6a2 2 0 002 2h1.6"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/></symbol>
 </svg>
 
 <header class="top">
   <div class="brand">
     <img src="assets/icon.svg" width="26" height="26" alt="">
-    <b>Sheetmeasure</b>
+    <b>OpenTakeoff</b>
     <a class="by" href="https://constructelligence.co" target="_blank" rel="noopener">by Constructelligence</a>
-    <span class="tag">measure PDF plans in your browser</span>
+    <span class="tag">measure plans in your browser</span>
   </div>
   <div class="top-actions">
     <label class="units" title="Units for new measurements and conditions"><span>Units</span>
@@ -44,10 +46,10 @@
     <button id="btn-sample" class="btn" type="button">Try the sample</button>
     <button id="btn-load" class="btn" type="button" title="Load a saved .takeoff.json file">Load</button>
     <button id="btn-save" class="btn" type="button" title="Download measurements as a .takeoff.json file">Save</button>
-    <button id="btn-open" class="btn primary" type="button">Open PDF</button>
+    <button id="btn-open" class="btn primary" type="button">Open PDF or DXF</button>
     <button id="btn-ai" class="btn ai" type="button" title="Use with AI tools, Claude Code and MCP"><svg class="ic"><use href="#i-spark"/></svg>AI</button>
     <button id="btn-help" class="btn icon ghost" type="button" aria-label="Help and shortcuts" title="Help and shortcuts">?</button>
-    <input id="file-pdf" type="file" accept="application/pdf,.pdf" hidden>
+    <input id="file-pdf" type="file" accept="application/pdf,.pdf,.dxf" hidden>
     <input id="file-json" type="file" accept="application/json,.json" hidden>
   </div>
 </header>
@@ -77,6 +79,8 @@
       </div>
       <div class="seg-group">
         <button class="tool" id="t-rect" type="button" title="Draw areas as rectangles (R)" aria-pressed="false"><svg class="ic"><use href="#i-rect"/></svg><span>Rectangle</span></button>
+        <button class="tool" id="t-fill" type="button" title="Click inside a room to measure its area (F)" aria-pressed="false"><svg class="ic"><use href="#i-fill"/></svg><span>One click</span></button>
+        <button class="tool" id="t-find" type="button" title="Box one symbol and count all like it (M)" aria-pressed="false"><svg class="ic"><use href="#i-find"/></svg><span>Find similar</span></button>
         <button class="tool" id="t-deduct" type="button" title="Next area is a deduction, such as an opening (D)" aria-pressed="false"><svg class="ic"><use href="#i-deduct"/></svg><span>Deduct</span></button>
       </div>
       <div class="seg-group">
@@ -128,16 +132,16 @@
 <section id="empty" class="empty">
   <div class="drop" id="drop">
     <img class="hero-icon" src="assets/icon.svg" width="72" height="72" alt="">
-    <h1>Measure a PDF plan.<br><span>Nothing leaves your browser.</span></h1>
-    <p class="lede">Drop a PDF drawing, set the scale, and measure lengths, areas and counts. Export the quantities to Excel.</p>
-    <p class="actions"><button id="empty-open" class="btn primary big" type="button">Open a PDF</button><button id="empty-sample" class="btn big" type="button">Try the sample plan</button></p>
-    <p class="hint">or drop a PDF anywhere on this page</p>
+    <h1>Measure a plan.<br><span>Nothing leaves your browser.</span></h1>
+    <p class="lede">Drop a PDF or DXF drawing. Measure lengths, areas and counts, or click inside a room. Export the quantities to Excel.</p>
+    <p class="actions"><button id="empty-open" class="btn primary big" type="button">Open a drawing</button><button id="empty-sample" class="btn big" type="button">Try the sample plan</button></p>
+    <p class="hint">or drop a PDF or DXF anywhere on this page</p>
     <ul class="points">
       <li><svg class="ic"><use href="#i-lock"/></svg><b>Private</b><span>Read on your machine. No server, no account, no upload.</span></li>
       <li><svg class="ic"><use href="#i-check"/></svg><b>Checked</b><span>Tests measure a drawing with known quantities and require a match.</span></li>
       <li><svg class="ic"><use href="#i-code"/></svg><b>Open</b><span>MIT licence. Every quantity shows its scale, height, depth and waste.</span></li>
     </ul>
-    <p class="fine">A takeoff tool measures what is on the sheet. It does not read the drawing for you: check the scale and the quantities before you price from them.</p>
+    <p class="fine">It drafts and measures from what is on the sheet. It does not know what you are buying: check the scale and the quantities before you price from them.</p>
   </div>
 </section>
 
@@ -176,7 +180,7 @@
 <dialog id="dlg-ai">
   <form method="dialog">
     <h3>Use it with AI tools</h3>
-    <p class="note" style="margin-top:0">Sheetmeasure does the measuring; an assistant can check the result, draft conditions or answer questions about it. Nothing is sent anywhere unless you paste or connect it yourself.</p>
+    <p class="note" style="margin-top:0">OpenTakeoff does the measuring; an assistant can check the result, draft conditions or answer questions about it. Nothing is sent anywhere unless you paste or connect it yourself.</p>
     <div class="ai-grid">
       <div class="ai-card">
         <h4>Paste into Claude, ChatGPT or any assistant</h4>
@@ -206,7 +210,7 @@
   <form method="dialog">
     <h3>How it works</h3>
     <ol class="steps">
-      <li><b>Open a PDF</b> plan, or try the sample.</li>
+      <li><b>Open a drawing</b> plan, or try the sample.</li>
       <li><b>Set the scale.</b> Pick it from the list, use the one the sheet states, or click two points a known distance apart and type the distance.</li>
       <li><b>Pick a condition</b>, then click on the drawing. Lines and areas take a click per corner: <kbd>Enter</kbd> or a double-click finishes, <kbd>Esc</kbd> cancels, <kbd>Backspace</kbd> removes the last point.</li>
       <li><b>Read the quantities</b> on the right and export them.</li>
@@ -230,6 +234,9 @@
 <script src="src/scale.js"></script>
 <script src="src/quantities.js"></script>
 <script src="src/project.js"></script>
+<script src="src/dxf.js"></script>
+<script src="src/fill.js"></script>
+<script src="src/match.js"></script>
 <script src="src/xlsx.js"></script>
 <script src="src/app.js"></script>
 </body>

@@ -1,6 +1,6 @@
-# Using Sheetmeasure with AI tools, Claude Code and MCP
+# Using OpenTakeoff with AI tools, Claude Code and MCP
 
-Sheetmeasure does the measuring: you click, it computes. An AI assistant is useful around that: checking a takeoff for omissions, drafting conditions from a spec, answering "does this add up?", or writing the summary. There are two ways to connect them, and neither sends anything anywhere unless you choose to.
+OpenTakeoff does the measuring: you click, it computes. An AI assistant is useful around that: checking a takeoff for omissions, drafting conditions from a spec, answering "does this add up?", or writing the summary. There are two ways to connect them, and neither sends anything anywhere unless you choose to.
 
 | | What it is | Needs |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Sheetmeasure does the measuring: you click, it computes. An AI assistant is usef
 In the app, click **Copy for AI** under the quantities (or **AI**, then **Copy summary**). You get something like:
 
 ```
-Below is a construction takeoff I measured in Sheetmeasure. Check it for omissions and mistakes, ...
+Below is a construction takeoff I measured in OpenTakeoff. Check it for omissions and mistakes, ...
 
 # Takeoff: sample-plan
 

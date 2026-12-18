@@ -1,7 +1,7 @@
 {
   "name": "@constructelligence/takeoff-core",
   "version": "0.2.0",
-  "description": "Construction takeoff maths: drawing scales, dimensions, lengths, areas, quantities with waste and cost, from Sheetmeasure. No dependencies.",
+  "description": "Construction takeoff maths: drawing scales, dimensions, lengths, areas, quantities with waste and cost, from OpenTakeoff. No dependencies.",
   "license": "MIT",
   "main": "./index.js",
   "module": "./index.mjs",

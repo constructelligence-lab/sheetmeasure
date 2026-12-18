@@ -165,3 +165,12 @@ test('aiSummary and audit agree with the quantities', () => {
   assert.match(md, /Nothing flagged/);
   assert.equal(truth.doors.count, 9);
 });
+
+test('import_dxf drafts a takeoff that names its entities, and will not overwrite it', async () => {
+  fs.writeFileSync(path.join(dir, 'plan.dxf'), ['0','SECTION','2','HEADER','9','$INSUNITS','70','6','0','ENDSEC','0','SECTION','2','ENTITIES','0','LINE','5','7F','8','WALLS','10','0','20','0','11','3','21','4','0','ENDSEC','0','EOF'].join('\n'));
+  const r = await call('import_dxf', { drawing: 'plan.dxf' });
+  assert.equal(r.structuredContent.rows[0].net, 5);
+  assert.match(text(await call('list_measurements', { file: 'plan.takeoff.json' })), /LINE #7F, layer WALLS/);
+  assert.equal((await call('import_dxf', { drawing: 'plan.dxf' })).isError, true);
+  assert.equal((await call('import_dxf', { drawing: '../plan.dxf' })).isError, true);
+});

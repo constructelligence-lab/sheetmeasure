@@ -117,13 +117,14 @@
   /** Detail CSV: one line per measurement, so a number in the summary can be traced back to the drawing. */
   function detailRows(project) {
     const byId = new Map(project.conditions.map((c) => [c.id, c]));
-    const out = [['Item', 'Condition', 'Type', 'Page', 'Deduction', 'Quantity', 'Unit', 'Points']];
+    const out = [['Item', 'Condition', 'Type', 'Page', 'Deduction', 'Quantity', 'Unit', 'Points', 'Source']];
     const u = UNIT[project.units] || UNIT.imperial;
     project.items.forEach((it, i) => {
       const c = byId.get(it.cond);
       if (!c) return;
       const q = itemQty(project, it, c);
-      out.push([i + 1, c.name, c.type, it.page, it.deduct ? 'yes' : '', q == null ? 'no scale' : round(q, 2), u[c.type], it.pts.length]);
+      out.push([i + 1, c.name, c.type, it.page, it.deduct ? 'yes' : '', q == null ? 'no scale' : round(q, 2), u[c.type], it.pts.length,
+        !it.src ? 'drawn by hand' : it.src.layer ? `${it.src.type}${it.src.handle ? ' #' + it.src.handle : ''} on layer ${it.src.layer}` : it.src.type]);
     });
     return out;
   }

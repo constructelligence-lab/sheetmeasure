@@ -1,4 +1,4 @@
-/* Sheetmeasure: the browser app. Geometry, scale and quantity maths live in geometry.js, scale.js and quantities.js (tested in Node);
+/* OpenTakeoff: the browser app. Geometry, scale and quantity maths live in geometry.js, scale.js and quantities.js (tested in Node);
  * this file is the PDF viewer, the drawing tools, the panels and persistence. Everything stays on the device. */
 (function () {
   'use strict';
@@ -43,7 +43,7 @@
     project: newProject('imperial'),
     tool: 'select',            // select | pan | draw | calibrate
     cond: null,                // armed condition id
-    rect: false, deduct: false, snap: true, labels: true, scope: 'page',
+    rect: false, fill: false, find: false, deduct: false, snap: true, labels: true, scope: 'page',
     selected: null, draft: null, calib: null, hover: null, cursor: null,
     undo: [], redo: [], detected: {}, renderToken: 0, spaceDown: false, fresh: new Set(), prevNet: {}, resKey: '',
   };
@@ -79,11 +79,32 @@
   }
 
   // ── PDF ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /** A DXF drawing behind the same few methods the viewer uses on a PDF page. */
+  function dxfDocument(t) {
+    const page = {
+      getViewport: ({ scale }) => ({ width: t.page.w * scale, height: t.page.h * scale, scale }),
+      getTextContent: async () => ({ items: [] }),
+      render: ({ canvasContext: c, viewport }) => {
+        c.save(); c.fillStyle = '#fff'; c.fillRect(0, 0, viewport.width, viewport.height); c.scale(viewport.scale, viewport.scale);
+        c.strokeStyle = '#222'; c.fillStyle = '#222'; c.lineWidth = 1;
+        for (const d of t.draw) {
+          if (d.text !== undefined) { c.font = `${d.size}px Helvetica, Arial, sans-serif`; c.fillText(d.text, d.pts[0][0], d.pts[0][1]); continue; }
+          c.beginPath(); d.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); if (d.closed) c.closePath(); c.stroke();
+        }
+        c.restore();
+        return { promise: Promise.resolve(), cancel() {} };
+      },
+    };
+    return { numPages: 1, getPage: async () => page };
+  }
+
   async function openPdf(buf, name) {
     setStatus('Opening ' + name + '…');
-    let pdf;
-    try { pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; }
-    catch (e) { setStatus('That file could not be read as a PDF.'); return; }
+    let pdf, imported = null;
+    try {
+      if (/\.dxf$/i.test(name)) { imported = window.TakeoffDxf.toTakeoff(new TextDecoder().decode(buf)); pdf = dxfDocument(imported); }
+      else pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+    } catch (e) { setStatus(/\.dxf$/i.test(name) ? e.message : 'That file could not be read as a PDF.'); return; }
     S.pdf = pdf; S.numPages = pdf.numPages;
     S.fp = { name, size: buf.byteLength, pages: pdf.numPages };
     let restored = 0;
@@ -91,12 +112,20 @@
       const raw = lsRead(lsKey(S.fp));
       if (raw) { S.project = cleanProject(JSON.parse(raw)); restored = S.project.items.length; } else S.project = newProject(S.project.units);
     } catch (e) { S.project = newProject(S.project.units); }
+    if (imported && !restored) {
+      S.project = cleanProject({ units: imported.metresPerPoint && imported.metresPerPoint > 0 ? 'metric' : S.project.units, conditions: imported.conditions, items: imported.items,
+        scales: imported.metresPerPoint ? { 1: { mPerPt: imported.metresPerPoint, label: 'from the DXF units', source: 'detected' } } : {} });
+    }
     S.undo = []; S.redo = []; S.selected = null; S.draft = null; S.calib = null; S.detected = {}; S.page = 1;
     S.cond = null; S.tool = 'select';
     els.empty.hidden = true; els.app.hidden = false; els.app.classList.add('enter');
     els.units.value = S.project.units;
     await goto(1, true);
     refreshAll();
+    if (imported && !restored) {
+      setStatus(`${name}: drafted ${imported.items.length} measurements from the drawing's layers and blocks. Delete what you do not need and check one dimension. ${imported.notes.join(' ')}`);
+      return;
+    }
     setStatus(restored ? `Restored ${restored} measurement${restored === 1 ? '' : 's'} saved in this browser for ${name}.` : `${name}: ${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}. Set the scale, then pick a condition and click on the drawing.`);
   }
 
@@ -275,15 +304,18 @@
     S.cond = id; S.selected = null;
     const c = condById(id);
     if (!c) return;
-    if (c.type !== 'area') { S.rect = false; S.deduct = false; }
+    if (c.type !== 'area') { S.rect = false; S.fill = false; S.deduct = false; }
+    if (c.type !== 'count') S.find = false;
     setTool('draw');
     renderConditions(); refreshToolbar();
     setStatus(hintFor(c));
   }
   function hintFor(c) {
     if (!S.project.scales[S.page]) return 'No scale is set for this page yet. Set it first, or the quantities stay blank.';
+    if (c.type === 'count' && S.find) return 'Draw a box around one symbol: click two opposite corners, just outside it.';
     if (c.type === 'count') return `Click each ${c.name.toLowerCase().replace(/s$/, '')} to count it.`;
     if (c.type === 'length') return 'Click along the run. Enter or a double-click finishes, Esc cancels, Backspace removes the last point.';
+    if (S.fill) return 'Click inside a room. Check the outline: a doorway with no line across it lets the area spill out.';
     return S.rect ? 'Click two opposite corners.' : 'Click each corner. Enter, a double-click or the first point closes the shape.';
   }
   function updateCursorClass() {
@@ -294,15 +326,72 @@
   }
 
   function finishDraft() {
-    const d = S.draft; if (!d) return;
+    const d = S.draft; if (!d || d.find) return;
     const need = d.kind === 'area' ? 3 : 2;
     if (d.pts.length < need) { setStatus(d.kind === 'area' ? 'An area needs at least three points.' : 'A length needs at least two points.'); return; }
     addItem({ cond: d.cond, page: S.page, pts: d.pts, deduct: d.deduct });
     S.draft = null; drawOverlay();
   }
+  /** One click: render the page at a fixed resolution (not the zoom, so the same click always gives the same area). */
+  let fillCache = null;
+  async function raster(page) {
+    if (!fillCache || fillCache.pdf !== S.pdf || fillCache.page !== page) {
+      const pg = await S.pdf.getPage(page);
+      const size = pg.getViewport({ scale: 1 });
+      const scale = Math.min(4, 3000 / Math.max(size.width, size.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(size.width * scale); cv.height = Math.round(size.height * scale);
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      await pg.render({ canvasContext: ctx, viewport: pg.getViewport({ scale }) }).promise;
+      fillCache = { pdf: S.pdf, page, scale, w: cv.width, h: cv.height, data: ctx.getImageData(0, 0, cv.width, cv.height).data };
+    }
+    return S.page === page ? fillCache : null;
+  }
+
+  /** Count every symbol like the one inside the box, as one step that Undo takes back. */
+  async function findLike(c, p, q) {
+    const page = S.page;
+    setStatus('Looking for symbols like that one…');
+    const f = await raster(page);
+    if (!f) return;
+    await new Promise((r) => setTimeout(r, 30)); // let the message show before the search holds the page
+    const box = { x: Math.min(p[0], q[0]) * f.scale, y: Math.min(p[1], q[1]) * f.scale, w: Math.abs(q[0] - p[0]) * f.scale, h: Math.abs(q[1] - p[1]) * f.scale };
+    const r = window.TakeoffMatch.findSymbol(f.data, f.w, f.h, box);
+    if (r.error) { setStatus({ empty: 'There is nothing drawn in that box.', small: 'That box is too small. Draw it around the whole symbol.', big: 'That box is too big. Draw it tightly around one symbol.' }[r.error]); return; }
+    const near = Math.min(box.w, box.h) / f.scale;
+    const fresh = r.matches.map((m) => [m.x / f.scale, m.y / f.scale])
+      .filter((pt) => !S.project.items.some((i) => i.page === page && i.cond === c.id && G.dist(i.pts[0], pt) < near));
+    if (!fresh.length) { setStatus('Every match is already counted.'); return; }
+    commit();
+    for (const pt of fresh) { const item = { id: uid(), cond: c.id, page, pts: [pt], deduct: false, src: { type: 'matched symbol' } }; S.project.items.push(item); S.fresh.add(item.id); }
+    changed();
+    setStatus(`Marked ${fresh.length}. Check each marker: delete wrong ones, click any it missed, or Undo them all.`);
+  }
+
+  async function fillAt(c, pt) {
+    const page = S.page, deduct = S.deduct;
+    const f = await raster(page);
+    if (!f) return;
+    // breaks in a dashed line are a few pixels at this size; a doorway is far wider and stays open
+    const gap = Math.max(3, Math.min(8, Math.round(Math.max(f.w, f.h) / 350)));
+    const r = window.TakeoffFill.traceRegion(f.data, f.w, f.h, pt[0] * f.scale, pt[1] * f.scale, 200, gap);
+    if (r.error) {
+      setStatus({ line: 'That click landed on a line. Click in open space inside the room.', open: 'That space is open to the edge of the sheet (a gap or a doorway), so there is no area to take. Draw it by corners.', small: 'That space is too small to measure this way. Draw it by corners.' }[r.error]);
+      return;
+    }
+    const pts = r.points.map(([x, y]) => [x / f.scale, y / f.scale]);
+    // never count the same floor twice: a leak can return a room that is already measured
+    const twice = S.project.items.some((i) => i.page === page && i.cond === c.id && !!i.deduct === !!deduct
+      && (G.pointInPolygon(pt, i.pts) || G.pointInPolygon(G.interiorPoint(i.pts), pts)));
+    if (twice) { setStatus('That overlaps an area already measured, so nothing was added. A gap may have let it spill: draw this room by corners.'); return; }
+    addItem({ cond: c.id, page, pts, deduct, src: { type: 'one-click fill' } });
+    setStatus('Measured to the inside of the lines. Check the outline; Undo removes it.');
+  }
   function addItem(it) {
     commit();
     const item = { id: uid(), cond: it.cond, page: it.page, pts: it.pts.map((p) => [p[0], p[1]]), deduct: !!it.deduct };
+    if (it.src) item.src = it.src;
     S.project.items.push(item);
     S.fresh.add(item.id);
     changed();
@@ -341,7 +430,14 @@
     if (S.tool === 'draw') {
       const c = condById(S.cond); if (!c) return;
       if (!S.project.scales[S.page]) { setStatus('Set the scale for this page first. Pick one from the list or calibrate on a known distance.'); flashScale(); return; }
+      if (c.type === 'count' && S.find) {
+        const at = toPage(e);
+        if (!S.draft) S.draft = { cond: c.id, kind: 'area', pts: [at], cursor: at, deduct: false, rect: true, find: true };
+        else { const first = S.draft.pts[0]; S.draft = null; findLike(c, first, at); }
+        drawOverlay(); return;
+      }
       if (c.type === 'count') { addItem({ cond: c.id, page: S.page, pts: [toPage(e)], deduct: false }); return; }
+      if (c.type === 'area' && S.fill) { fillAt(c, toPage(e)); return; }
       const d = S.draft || (S.draft = { cond: c.id, kind: c.type, pts: [], cursor: null, deduct: c.type === 'area' && S.deduct, rect: c.type === 'area' && S.rect });
       const last = d.pts[d.pts.length - 1];
       const p = resolvePoint(e, d.rect ? null : last);
@@ -498,6 +594,8 @@
       case 'v': case 'V': setTool('select'); break;
       case 'h': case 'H': setTool('pan'); break;
       case 'r': case 'R': toggle('rect'); break;
+      case 'f': case 'F': toggle('fill'); break;
+      case 'm': case 'M': toggle('find'); break;
       case 'd': case 'D': toggle('deduct'); break;
       case 's': case 'S': toggle('snap'); break;
       case 'l': case 'L': toggle('labels'); break;
@@ -511,11 +609,15 @@
   }
   function onKeyUp(e) { if (e.key === ' ') { S.spaceDown = false; updateCursorClass(); } }
   function toggle(name) {
-    if ((name === 'rect' || name === 'deduct')) { const c = condById(S.cond); if (!c || c.type !== 'area') { setStatus('Rectangle and Deduct apply to area conditions. Pick one first.'); return; } }
+    if (name === 'find') { const c = condById(S.cond); if (!c || c.type !== 'count') { setStatus('Find similar applies to count conditions, such as doors. Pick one first.'); return; } S[name] = !S[name]; S.draft = null; refreshToolbar(); drawOverlay(); setStatus(hintFor(c)); return; }
+    if (name === 'rect' || name === 'fill' || name === 'deduct') { const c = condById(S.cond); if (!c || c.type !== 'area') { setStatus('Rectangle and Deduct apply to area conditions. Pick one first.'); return; } }
     S[name] = !S[name];
-    if (name === 'rect' || name === 'deduct') S.draft = null;
+    if (name === 'fill' && S.fill) S.rect = false;
+    if (name === 'rect' && S.rect) S.fill = false;
+    const areaTool = name === 'rect' || name === 'fill' || name === 'deduct';
+    if (areaTool) S.draft = null;
     refreshToolbar(); drawOverlay();
-    if (name === 'rect' || name === 'deduct') { const c = condById(S.cond); if (c) setStatus(S.deduct ? 'Deduction mode: the next area is subtracted (an opening, a stair, a void).' : hintFor(c)); }
+    if (areaTool) { const c = condById(S.cond); if (c) setStatus(S.deduct ? 'Deduction mode: the next area is subtracted (an opening, a stair, a void).' : hintFor(c)); }
   }
   function deleteSelected() {
     if (!S.selected) return;
@@ -539,9 +641,9 @@
   function refreshToolbar() {
     const set = (id, on) => { $(id).setAttribute('aria-pressed', on ? 'true' : 'false'); };
     set('#t-select', S.tool === 'select'); set('#t-pan', S.tool === 'pan');
-    set('#t-rect', S.rect); set('#t-deduct', S.deduct); set('#t-snap', S.snap); set('#t-labels', S.labels);
+    set('#t-rect', S.rect); set('#t-fill', S.fill); set('#t-find', S.find); set('#t-deduct', S.deduct); set('#t-snap', S.snap); set('#t-labels', S.labels);
     const area = (condById(S.cond) || {}).type === 'area';
-    $('#t-rect').disabled = !area; $('#t-deduct').disabled = !area;
+    $('#t-rect').disabled = !area; $('#t-fill').disabled = !area; $('#t-find').disabled = (condById(S.cond) || {}).type !== 'count'; $('#t-deduct').disabled = !area;
     $('#t-undo').disabled = !S.undo.length; $('#t-redo').disabled = !S.redo.length;
     $('#p-val').textContent = `${S.page} / ${S.numPages}`;
     $('#p-prev').disabled = S.page <= 1; $('#p-next').disabled = S.page >= S.numPages;
@@ -746,7 +848,7 @@
   }
   function exportSummary() { download(baseName() + '-takeoff-summary.csv', new Blob(['﻿', Q.summaryCsv(S.project, S.scope === 'page' ? S.page : null)], { type: 'text/csv' })); }
   function exportDetail() { download(baseName() + '-takeoff-detail.csv', new Blob(['﻿', Q.detailCsv(S.project)], { type: 'text/csv' })); }
-  const AI_PROMPT = 'Below is a construction takeoff I measured in Sheetmeasure. Check it for omissions and mistakes, and tell me what to double-check before I price it. Treat my heights, depths, waste and costs as assumptions.\n\n';
+  const AI_PROMPT = 'Below is a construction takeoff I measured in OpenTakeoff. Check it for omissions and mistakes, and tell me what to double-check before I price it. Treat my heights, depths, waste and costs as assumptions.\n\n';
   async function copyText(text, btn, done) {
     let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
@@ -824,12 +926,12 @@
     ['dragleave', 'drop'].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); over(false); }));
     window.addEventListener('drop', async (e) => {
       const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return;
-      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') await openPdf(await f.arrayBuffer(), f.name);
+      if (/\.(pdf|dxf)$/i.test(f.name) || f.type === 'application/pdf') await openPdf(await f.arrayBuffer(), f.name);
       else if (/\.json$/i.test(f.name)) await loadProject(f);
     });
 
     $('#t-select').onclick = () => setTool('select'); $('#t-pan').onclick = () => setTool('pan');
-    $('#t-rect').onclick = () => toggle('rect'); $('#t-deduct').onclick = () => toggle('deduct');
+    $('#t-rect').onclick = () => toggle('rect'); $('#t-fill').onclick = () => toggle('fill'); $('#t-find').onclick = () => toggle('find'); $('#t-deduct').onclick = () => toggle('deduct');
     $('#t-snap').onclick = () => toggle('snap'); $('#t-labels').onclick = () => toggle('labels');
     $('#t-undo').onclick = undo; $('#t-redo').onclick = redo;
     $('#z-in').onclick = () => setZoom(S.zoom * 1.25); $('#z-out').onclick = () => setZoom(S.zoom / 1.25); $('#z-fit').onclick = fit;

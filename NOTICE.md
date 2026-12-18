@@ -1,6 +1,6 @@
 # Third-party notices
 
-Sheetmeasure is released under the MIT licence (see `LICENSE`). It ships one third-party component:
+OpenTakeoff is released under the MIT licence (see `LICENSE`). It ships one third-party component:
 
 | Component | Version | Licence | Where |
 | --- | --- | --- | --- |

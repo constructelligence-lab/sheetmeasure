@@ -1,13 +1,13 @@
-# Sheetmeasure
+# OpenTakeoff
 
-*Formerly "Open Takeoff". Renamed so it is not confused with the separate [OpenTakeoff](https://github.com/Kentucky-ai/opentakeoff) project, a much larger takeoff, estimating and bidding application. Sheetmeasure is deliberately small: it measures, in your browser, and nothing else.*
+*Formerly Sheetmeasure. Not affiliated with [Kentucky-ai/opentakeoff](https://github.com/Kentucky-ai/opentakeoff), a separate takeoff, estimating and bidding application. The npm package and repository are still called `sheetmeasure`.*
 
 **Guide, limits and install:** [constructelligence.co/guides/free-pdf-takeoff-tool/](https://constructelligence.co/guides/free-pdf-takeoff-tool/) · More tools: [open-source construction tools](https://constructelligence.co/guides/open-source-construction-tools/)
 
 **Free, open-source construction takeoff in your browser.** Open a PDF plan, set the scale, measure lengths, areas and counts, and export the quantities. The PDF never leaves your machine: no server, no account, no upload.
 
 <p align="center">
-  <img src="assets/screenshots/hero.png" alt="Sheetmeasure measuring a floor plan: partitions in linear feet, rooms in square feet and doors counted, with the quantities listed on the right" width="100%">
+  <img src="assets/screenshots/hero.png" alt="OpenTakeoff measuring a floor plan: partitions in linear feet, rooms in square feet and doors counted, with the quantities listed on the right" width="100%">
 </p>
 
 ![licence](https://img.shields.io/badge/licence-MIT-6e7781) ![dependencies](https://img.shields.io/badge/runtime%20dependencies-none-2ea043) ![network](https://img.shields.io/badge/network-none-2ea043) ![tests](https://img.shields.io/badge/tests-unit%20%2B%20end--to--end-1f6feb)
@@ -30,7 +30,21 @@
 
 | Start | Dark mode | AI tools |
 | --- | --- | --- |
-| <img src="assets/screenshots/empty.png" alt="Start screen with a drop zone for a PDF drawing" width="100%"> | <img src="assets/screenshots/dark.png" alt="Sheetmeasure in dark mode with a measured plan" width="100%"> | <img src="assets/screenshots/ai.png" alt="The AI dialog: copy a summary for an assistant, or connect Claude Code over MCP" width="100%"> |
+| <img src="assets/screenshots/empty.png" alt="Start screen with a drop zone for a PDF drawing" width="100%"> | <img src="assets/screenshots/dark.png" alt="OpenTakeoff in dark mode with a measured plan" width="100%"> | <img src="assets/screenshots/ai.png" alt="The AI dialog: copy a summary for an assistant, or connect Claude Code over MCP" width="100%"> |
+
+## DXF drawings
+
+Open an ASCII `.dxf` and you get a draft takeoff: line and polyline lengths and closed areas by layer, and block counts by name, scaled from the drawing's own units. Every row in the detail CSV names the entity it came from (type, handle, layer). The MCP tool `import_dxf` does the same without the app.
+
+It measures model space only, including ellipses, splines with control points and arrays of blocks. Hidden and frozen layers are left out, exact duplicates are counted once, and grid, dimension, text and title-block layers are drawn but not measured (matched by layer name; the app names them). It does not measure inside blocks, and it does not read DWG, binary DXF or hatches. Check one dimension and delete the layers that are not quantities.
+
+## One-click room area
+
+Pick an area condition, press **One click** (F) and click inside a room. It traces the inside face of the surrounding lines on a PDF or DXF page, and the detail CSV records that the measurement came from a one-click fill. It works from the picture, not the drawing's objects, so check each outline: a doorway with no line across it lets the area spill into the next space, dashed lines are treated as solid, a space open to the sheet edge is refused, so is a click that would count an area twice, and door swings take a small bite out of the room (about 1.5% on the sample plan). Lengths and counts on PDF plans are still measured by hand.
+
+## Find similar symbols
+
+Pick a count condition, press **Find similar** (M) and box one door, window or fixture by clicking two opposite corners. Every copy on that page is marked, including turned and mirrored ones, and Undo removes them together. The detail CSV records them as matched symbols. It matches the drawing as printed, so a different size of the same thing is not counted (box it as well), and a symbol crossed by other lines can be missed. It searches one page at a time. Check the markers before you use the count.
 
 ## Run it
 
@@ -44,7 +58,7 @@ Any static server works (`python3 -m http.server`). It needs `http://`, not `fil
 
 ## Use it with AI tools, Claude Code and MCP
 
-Sheetmeasure does the measuring; an assistant is useful around it: checking a takeoff for omissions, drafting conditions, answering "does this add up?". Two ways to connect them, and nothing is sent anywhere unless you choose to.
+OpenTakeoff does the measuring; an assistant is useful around it: checking a takeoff for omissions, drafting conditions, answering "does this add up?". Two ways to connect them, and nothing is sent anywhere unless you choose to.
 
 **1. Copy for AI.** One click copies the quantities with their working, the scale, your assumptions and the app's checks as text, ready to paste into any chat.
 
@@ -105,7 +119,7 @@ tests/              unit and end-to-end tests
 
 ## Part of Constructelligence Lab
 
-Sheetmeasure is one of the open-source construction tools from [Constructelligence Lab](https://github.com/constructelligence-lab): see also [construction-mcp](https://github.com/constructelligence-lab/construction-mcp), [construction-data-migration](https://github.com/constructelligence-lab/construction-data-migration) and [construction-agent-skills](https://github.com/constructelligence-lab/construction-agent-skills).
+OpenTakeoff is one of the open-source construction tools from [Constructelligence Lab](https://github.com/constructelligence-lab): see also [construction-mcp](https://github.com/constructelligence-lab/construction-mcp), [construction-data-migration](https://github.com/constructelligence-lab/construction-data-migration) and [construction-agent-skills](https://github.com/constructelligence-lab/construction-agent-skills).
 
 ## Licence
 

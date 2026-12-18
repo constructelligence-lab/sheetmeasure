@@ -119,7 +119,7 @@ test('Copy for AI puts a readable summary on the clipboard', async () => {
   await page.click('#btn-ai-copy');
   await page.waitForFunction(() => /Copied/.test(document.querySelector('#btn-ai-copy').textContent));
   const clip = await page.evaluate(() => navigator.clipboard.readText());
-  assert.match(clip, /^Below is a construction takeoff I measured in Sheetmeasure/);
+  assert.match(clip, /^Below is a construction takeoff I measured in OpenTakeoff/);
   assert.match(clip, /\| Interior partitions \(length\) \| 180 LF/);
   assert.match(clip, /\| Doors \(count\) \| 9 EA/);
   assert.match(clip, /## Checks/);
@@ -305,4 +305,61 @@ test('screenshot for the README: a clean takeoff', async () => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOTS, 'hero.png') });
   assert.equal((await rows())['Doors'].net, 9);
+});
+
+test('a DXF dropped into the app is drawn and measured, with the entity behind each number', async () => {
+  const lines = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'LWPOLYLINE', '5', 'A1', '8', 'ROOMS', '90', '4', '70', '1', '10', '0', '20', '0', '10', '8000', '20', '0', '10', '8000', '20', '5000', '10', '0', '20', '5000',
+    '0', 'LINE', '5', 'B2', '8', 'WALLS', '10', '0', '20', '0', '11', '8000', '21', '0', '0', 'ENDSEC', '0', 'EOF'];
+  await page.setInputFiles('#file-pdf', { name: 'plan.dxf', mimeType: 'application/dxf', buffer: Buffer.from(lines.join('\n')) });
+  await page.waitForFunction(() => window.__takeoff.S.fp && window.__takeoff.S.fp.name === 'plan.dxf' && window.__takeoff.S.project.items.length === 2);
+  const r = await rows();
+  within(r['ROOMS areas'].net, 40, 0.001, 'room area');
+  within(r['WALLS runs'].net, 8, 0.001, 'wall run');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'dxf.png') });
+});
+
+test('one click inside a room of the sample plan measures it', async () => {
+  await page.click('#empty-sample, #btn-sample');
+  await page.waitForFunction(() => window.__takeoff.ready() && window.__takeoff.S.fp.name.includes('sample'));
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { window.__takeoff.S.project.items.length = 0; });
+  const sheet = JSON.parse(fs.readFileSync(path.join(root, 'samples', 'sample-plan.truth.json'), 'utf8'));
+  await arm((await page.locator('.cond').allTextContents()).find((t) => /floor|carpet|tile/i.test(t)).replace(/m²|SF|ft²/g, '').trim());
+  await page.click('#t-fill');
+  const out = [];
+  for (const ft of [[10, 10], [65, 10], [65, 35], [20, 35], [40, 45]]) {
+    const before = await S();
+    await click([270 + ft[0] * sheet.sheet.ptPerFt, 360 + ft[1] * sheet.sheet.ptPerFt]);
+    await page.waitForTimeout(900);
+    const after = await S();
+    out.push(after.items > before.items ? await page.evaluate(() => { const t = window.__takeoff.S.project; const it = t.items.at(-1); return { n: it.pts.length, src: it.src.type }; }) : await page.textContent('#status-msg'));
+    if (after.items > before.items) assert.equal(out.at(-1).src, 'one-click fill');
+  }
+  // inside-face areas of the four rooms clicked (the sample's walls are 6 in thick); door swings take a small bite
+  const got = await page.evaluate(() => { const t = window.__takeoff.S.project; const floor = window.__takeoff.summary().find((r) => r.cond.id === t.items.at(-1).cond); return { net: floor.net, items: t.items.length }; });
+  assert.equal(got.items, 4, 'the click on a column adds nothing');
+  within(got.net, 1460 + 575 + 575 + 380, 0.02, 'four rooms');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'fill.png') });
+});
+
+test('boxing one door on the sample plan counts the others, and Undo takes them back', async () => {
+  await page.click('#btn-sample');
+  await page.waitForFunction(() => window.__takeoff.ready());
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { window.__takeoff.S.project.items.length = 0; });
+  const truth = JSON.parse(fs.readFileSync(path.join(root, 'samples', 'sample-plan.truth.json'), 'utf8'));
+  await arm('Doors');
+  await page.click('#t-find');
+  // the first door: its leaf and swing sit above the wall it opens in
+  const [x, y] = truth.doors.centresPt[0];
+  await click([x - 16, y - 29]); await click([x + 16, y - 1]);
+  await page.waitForTimeout(3000);
+  const marks = await page.evaluate(() => window.__takeoff.S.project.items.map((i) => i.pts[0]));
+  const near = truth.doors.centresPt.map(([cx, cy]) => marks.filter(([mx, my]) => Math.hypot(mx - cx, my - cy) < 30).length);
+  assert.deepEqual(near, truth.doors.centresPt.map(() => 1), JSON.stringify([marks, await page.textContent('#status-msg')]));
+  assert.equal(marks.length, truth.doors.count);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'find.png') });
+  await page.click('#t-undo');
+  assert.equal(await page.evaluate(() => window.__takeoff.S.project.items.length), 0);
 });

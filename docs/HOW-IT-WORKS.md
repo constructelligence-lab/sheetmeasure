@@ -1,4 +1,4 @@
-# How Sheetmeasure measures
+# How OpenTakeoff measures
 
 ## Coordinates and scale
 

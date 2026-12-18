@@ -34,7 +34,7 @@
 
   /** A whole project from untrusted input. Throws when it is not a project; drops anything malformed inside one. */
   function cleanProject(p) {
-    if (!p || !Array.isArray(p.conditions) || !Array.isArray(p.items)) throw new Error('This is not an Sheetmeasure project file.');
+    if (!p || !Array.isArray(p.conditions) || !Array.isArray(p.items)) throw new Error('This is not an OpenTakeoff project file.');
     const out = { units: p.units === 'metric' ? 'metric' : 'imperial', conditions: p.conditions.map(cleanCondition).filter(Boolean), scales: {}, items: [] };
     for (const [pg, s] of Object.entries(p.scales || {})) {
       if (s && s.mPerPt > 0 && Number.isInteger(+pg) && +pg >= 1) out.scales[+pg] = { mPerPt: +s.mPerPt, label: String(s.label || ''), source: String(s.source || 'saved') };
@@ -42,7 +42,10 @@
     const ids = new Set(out.conditions.map((c) => c.id));
     for (const it of p.items) {
       if (!it || !ids.has(it.cond) || !Array.isArray(it.pts) || !it.pts.length || !it.pts.every((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) continue;
-      out.items.push({ id: String(it.id || uid()).slice(0, 40), cond: it.cond, page: Math.max(1, Math.round(+it.page || 1)), pts: it.pts.map((q) => [+q[0], +q[1]]), deduct: !!it.deduct });
+      const item = { id: String(it.id || uid()).slice(0, 40), cond: it.cond, page: Math.max(1, Math.round(+it.page || 1)), pts: it.pts.map((q) => [+q[0], +q[1]]), deduct: !!it.deduct };
+      // where an imported measurement came from (a DXF entity)
+      if (it.src && typeof it.src === 'object') item.src = Object.fromEntries(['layer', 'type', 'handle', 'block'].map((k) => [k, String(it.src[k] || '').slice(0, 80)]));
+      out.items.push(item);
     }
     return out;
   }

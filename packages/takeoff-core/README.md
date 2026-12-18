@@ -1,6 +1,6 @@
 # @constructelligence/takeoff-core
 
-The measurement maths behind [Sheetmeasure](https://constructelligence.co/guides/free-pdf-takeoff-tool/), as a library: **drawing scales, typed dimensions, lengths and areas on a PDF plan, and quantities with waste and cost.** Plain functions on plain data, written in JavaScript with TypeScript types, **no dependencies**, no DOM. It runs in Node and in the browser.
+The measurement maths behind [OpenTakeoff](https://constructelligence.co/guides/free-pdf-takeoff-tool/), as a library: **drawing scales, typed dimensions, lengths and areas on a PDF plan, and quantities with waste and cost.** Plain functions on plain data, written in JavaScript with TypeScript types, **no dependencies**, no DOM. It runs in Node and in the browser.
 
 If you are building an estimating tool, a plan viewer or a quantity checker, this is the part that is easy to get subtly wrong: `1/8" = 1'-0"` is 8 feet per paper inch, a PDF point is 1/72 inch, a deduction must never take a quantity below zero, and `12'-6"` is 12.5 feet.
 
@@ -84,7 +84,7 @@ quantities.aiSummary(p); // a plain-text summary with the working, to paste into
 const p = project.cleanProject(JSON.parse(fileText).project);   // throws if it is not a project; drops malformed items
 ```
 
-`cleanProject` and `cleanCondition` are what Sheetmeasure and its [MCP server](https://github.com/constructelligence-lab/sheetmeasure/blob/main/docs/AI.md) use on any file they read.
+`cleanProject` and `cleanCondition` are what OpenTakeoff and its [MCP server](https://github.com/constructelligence-lab/sheetmeasure/blob/main/docs/AI.md) use on any file they read.
 
 ## What it is not
 
@@ -95,8 +95,8 @@ const p = project.cleanProject(JSON.parse(fileText).project);   // throws if it 
 
 ## Tested
 
-The package ships exactly the modules the Sheetmeasure app runs (`src/` in the repository is the source of truth, and a test fails if the copies drift). They are covered by unit tests, and the app is tested end to end in a browser against a sample plan with known quantities.
+The package ships exactly the modules the OpenTakeoff app runs (`src/` in the repository is the source of truth, and a test fails if the copies drift). They are covered by unit tests, and the app is tested end to end in a browser against a sample plan with known quantities.
 
 ## Licence
 
-MIT. Part of [Sheetmeasure](https://github.com/constructelligence-lab/sheetmeasure), made by [Constructelligence](https://constructelligence.co).
+MIT. Part of [OpenTakeoff](https://github.com/constructelligence-lab/sheetmeasure), made by [Constructelligence](https://constructelligence.co).

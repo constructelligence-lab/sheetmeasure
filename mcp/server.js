@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Sheetmeasure MCP server: lets Claude Code, Claude Desktop, Cursor and any MCP client read, check and edit saved takeoffs.
+/* OpenTakeoff MCP server: lets Claude Code, Claude Desktop, Cursor and any MCP client read, check and edit saved takeoffs.
  *
  * It works on `.takeoff.json` files (the app's Save button writes them), speaks the Model Context Protocol over stdio, has no
  * dependencies and never touches the network. Files are limited to one folder: the current directory, or TAKEOFF_DIR.
@@ -14,6 +14,7 @@ const G = require('../src/geometry.js');
 const SC = require('../src/scale.js');
 const Q = require('../src/quantities.js');
 const P = require('../src/project.js');
+const D = require('../src/dxf.js');
 const pkg = require('../package.json');
 
 const ROOT = path.resolve(process.env.TAKEOFF_DIR || process.cwd());
@@ -69,6 +70,25 @@ function rowJson(r) {
 
 const TOOLS = [
   {
+    name: 'import_dxf', title: 'Draft a takeoff from a DXF',
+    description: 'Read an ASCII DXF drawing in the allowed folder and write a new .takeoff.json: line and polyline lengths and closed areas by layer, block counts by name, each measurement recording the entity it came from. A draft for a person to check, never a finished takeoff. Does not overwrite an existing takeoff.',
+    inputSchema: { type: 'object', properties: { drawing: { type: 'string', description: 'Path to the .dxf file.' } }, required: ['drawing'], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run(a) {
+      const src = path.resolve(ROOT, String(a.drawing || ''));
+      if (!src.startsWith(ROOT + path.sep) || !/\.dxf$/i.test(src)) throw new ToolError('drawing must be a .dxf file inside the allowed folder.');
+      if (!fs.existsSync(src) || !fs.realpathSync(src).startsWith(fs.realpathSync(ROOT) + path.sep)) throw new ToolError('No such drawing in the allowed folder.');
+      if (fs.statSync(src).size > 40e6) throw new ToolError('That drawing is over 40 MB.');
+      const full = src.replace(/\.dxf$/i, SUFFIX);
+      if (fs.existsSync(full)) throw new ToolError(`${path.relative(ROOT, full)} already exists. Move it first; this tool does not overwrite a takeoff.`);
+      let t;
+      try { t = D.toTakeoff(fs.readFileSync(src, 'utf8')); } catch (e) { throw new ToolError(e.message); }
+      const project = P.cleanProject({ units: 'metric', conditions: t.conditions, items: t.items, scales: t.metresPerPoint ? { 1: { mPerPt: t.metresPerPoint, label: 'from the DXF units', source: 'detected' } } : {} });
+      save({ full, env: P.envelope(project, { name: path.basename(src), size: fs.statSync(src).size, pages: 1 }) });
+      return { text: `Drafted ${project.items.length} measurements in ${project.conditions.length} conditions into ${path.relative(ROOT, full)}. ${t.notes.join(' ')} Check one dimension against the drawing before using it.`, data: { file: path.relative(ROOT, full), rows: Q.summarize(project).map(rowJson), notes: t.notes } };
+    },
+  },
+  {
     name: 'list_takeoff_files', title: 'List takeoff files',
     description: 'List the .takeoff.json files in the allowed folder, with their condition and measurement counts. Start here.',
     inputSchema: { type: 'object', properties: { subfolder: { type: 'string', description: 'Optional subfolder of the allowed folder.' } }, additionalProperties: false },
@@ -107,9 +127,9 @@ const TOOLS = [
       const u = Q.UNIT[p.units];
       const items = p.items.map((it, i) => ({ it, i })).filter(({ it }) => (!page || it.page === page) && (!cond || it.cond === cond.id)).map(({ it, i }) => {
         const c = p.conditions.find((x) => x.id === it.cond); const q = Q.itemQty(p, it, c);
-        return { index: i + 1, id: it.id, condition: c.name, type: c.type, page: it.page, deduction: !!it.deduct, quantity: q == null ? null : round(q, 2), unit: u[c.type], points: it.pts.map((x) => [round(x[0], 1), round(x[1], 1)]) };
+        return { index: i + 1, id: it.id, condition: c.name, type: c.type, page: it.page, deduction: !!it.deduct, quantity: q == null ? null : round(q, 2), unit: u[c.type], source: it.src || null, points: it.pts.map((x) => [round(x[0], 1), round(x[1], 1)]) };
       });
-      return { text: items.length ? items.map((m) => `#${m.index} ${m.condition} p${m.page}: ${m.quantity == null ? 'no scale' : m.quantity + ' ' + m.unit}${m.deduction ? ' (deduction)' : ''}`).join('\n') : 'No measurements match.', data: { measurements: items } };
+      return { text: items.length ? items.map((m) => `#${m.index} ${m.condition} p${m.page}: ${m.quantity == null ? 'no scale' : m.quantity + ' ' + m.unit}${m.deduction ? ' (deduction)' : ''}${m.source ? ` [${m.source.type}${m.source.handle ? ' #' + m.source.handle : ''}, layer ${m.source.layer}]` : ''}`).join('\n') : 'No measurements match.', data: { measurements: items } };
     },
   },
   {
@@ -220,7 +240,7 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS = `Sheetmeasure keeps construction takeoffs in .takeoff.json files (saved from the browser app). Use list_takeoff_files to find them, get_quantities to read them and audit_takeoff to check them. Quantities are what a person measured on a drawing at a stated scale: report them with their working, say which inputs (heights, depths, waste, costs) are the estimator's assumptions, and treat audit findings as questions, not errors. Edits (add_condition, set_scale, add_measurement) change the file on disk; tell the user to reload it in the app.`;
+const INSTRUCTIONS = `OpenTakeoff keeps construction takeoffs in .takeoff.json files (saved from the browser app). Use list_takeoff_files to find them, get_quantities to read them and audit_takeoff to check them. Quantities are what a person measured on a drawing at a stated scale: report them with their working, say which inputs (heights, depths, waste, costs) are the estimator's assumptions, and treat audit findings as questions, not errors. Edits (add_condition, set_scale, add_measurement) change the file on disk; tell the user to reload it in the app.`;
 
 // ── protocol ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
@@ -234,7 +254,7 @@ function handle(msg) {
     switch (method) {
       case 'initialize': {
         const want = params && params.protocolVersion;
-        return reply(id, { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'sheetmeasure', title: 'Sheetmeasure', version: pkg.version }, instructions: INSTRUCTIONS });
+        return reply(id, { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'sheetmeasure', title: 'OpenTakeoff', version: pkg.version }, instructions: INSTRUCTIONS });
       }
       case 'ping': return reply(id, {});
       case 'tools/list': return reply(id, { tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations })) });

@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.constructelligence-lab/sheetmeasure",
-  "title": "Sheetmeasure",
-  "description": "Read, audit and edit takeoffs saved from Sheetmeasure, with quantities and their working.",
+  "title": "OpenTakeoff",
+  "description": "Read, audit and edit takeoffs saved from OpenTakeoff, with quantities and their working.",
   "repository": {
     "url": "https://github.com/constructelligence-lab/sheetmeasure",
     "source": "github"
